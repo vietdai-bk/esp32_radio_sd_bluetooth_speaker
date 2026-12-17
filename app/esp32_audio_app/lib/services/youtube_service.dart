@@ -25,6 +25,8 @@ class YoutubeService {
   static const String _tvClientVersion = '5.20260707';
   static const String _iosUa =
       'com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+  static const String _androidVrUa =
+      'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
 
   static final RegExp _stsRegex = RegExp(r'"STS":(\d+)');
   static final RegExp _vdRegex = RegExp(r'"visitorData":"([^"]+)"');
@@ -191,6 +193,17 @@ class YoutubeService {
       return hlsBytes;
     }
 
+    // Secondary path: ANDROID_VR 1.60.19 direct audio/mp4 (no EJS / no 1MB 403 cap)
+    final vrBytes = await _tryDownloadViaAndroidVr(
+      videoId,
+      onProgress: onProgress,
+      checkCancelled: checkCancelled,
+    );
+    if (vrBytes != null) {
+      onProgress(1.0);
+      return vrBytes;
+    }
+
     // Fallback path: TVHTML5 + EJS challenge solver
     return _downloadViaTvEjs(
       videoId,
@@ -331,6 +344,120 @@ class YoutubeService {
         return null;
       }
       return result;
+    } catch (e) {
+      if (e is StateError && e.message.contains('Đã hủy')) rethrow;
+      return null;
+    }
+  }
+
+  Future<Uint8List?> _tryDownloadViaAndroidVr(
+    String videoId, {
+    required void Function(double progress) onProgress,
+    required void Function() checkCancelled,
+  }) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse(
+              'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+            ),
+            headers: const {
+              'Content-Type': 'application/json',
+              'User-Agent': _androidVrUa,
+            },
+            body: jsonEncode({
+              'videoId': videoId,
+              'context': {
+                'client': {
+                  'clientName': 'ANDROID_VR',
+                  'clientVersion': '1.60.19',
+                  'deviceMake': 'Oculus',
+                  'deviceModel': 'Quest 3',
+                  'androidSdkVersion': 32,
+                  'osName': 'Android',
+                  'osVersion': '12L',
+                  'hl': 'en',
+                },
+              },
+              'contentCheckOk': true,
+              'racyCheckOk': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final json = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      final playStatus =
+          json['playabilityStatus'] as Map<String, dynamic>? ?? const {};
+      if (playStatus['status'] != 'OK') return null;
+
+      final streaming =
+          json['streamingData'] as Map<String, dynamic>? ?? const {};
+      final formats = (streaming['adaptiveFormats'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .where((f) {
+            final mime = (f['mimeType'] as String? ?? '').toLowerCase();
+            final url = f['url'] as String? ?? '';
+            return mime.contains('audio/mp4') && url.isNotEmpty;
+          })
+          .toList();
+      if (formats.isEmpty) return null;
+
+      formats.sort((a, b) {
+        final ia = (a['itag'] as num?)?.toInt() ?? 0;
+        final ib = (b['itag'] as num?)?.toInt() ?? 0;
+        if (ia == 140) return -1;
+        if (ib == 140) return 1;
+        return ib.compareTo(ia);
+      });
+
+      final chosen = formats.first;
+      final url = chosen['url'] as String;
+      final totalBytes =
+          int.tryParse((chosen['contentLength'] ?? '').toString()) ?? 0;
+
+      onProgress(0.10);
+      final builder = BytesBuilder(copy: false);
+      if (totalBytes > 0) {
+        const chunkSize = 512 * 1024;
+        var received = 0;
+        while (received < totalBytes) {
+          checkCancelled();
+          final end = (received + chunkSize - 1 < totalBytes)
+              ? received + chunkSize - 1
+              : totalBytes - 1;
+          final req = http.Request('GET', Uri.parse(url))
+            ..headers['User-Agent'] = _androidVrUa
+            ..headers['Range'] = 'bytes=$received-$end';
+          final res =
+              await _client.send(req).timeout(const Duration(seconds: 20));
+          if (res.statusCode != 200 && res.statusCode != 206) {
+            return null;
+          }
+          await for (final chunk in res.stream) {
+            checkCancelled();
+            builder.add(chunk);
+          }
+          received = builder.length;
+          onProgress(0.10 + (received / totalBytes).clamp(0.0, 1.0) * 0.82);
+        }
+      } else {
+        final req = http.Request('GET', Uri.parse(url))
+          ..headers['User-Agent'] = _androidVrUa;
+        final res =
+            await _client.send(req).timeout(const Duration(seconds: 25));
+        if (res.statusCode != 200 && res.statusCode != 206) return null;
+        await for (final chunk in res.stream) {
+          checkCancelled();
+          builder.add(chunk);
+        }
+      }
+
+      onProgress(0.95);
+      checkCancelled();
+      final aacBytes = Mp4ToAdtsExtractor.extract(builder.takeBytes());
+      if (aacBytes.length < 1024) return null;
+      return aacBytes;
     } catch (e) {
       if (e is StateError && e.message.contains('Đã hủy')) rethrow;
       return null;
