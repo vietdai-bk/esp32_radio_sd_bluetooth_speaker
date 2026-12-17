@@ -247,23 +247,84 @@ class YoutubeService {
     required void Function() checkCancelled,
   }) async {
     final normalized = _normalizeServerBaseUrl(baseUrl);
-    final uri = Uri.parse('$normalized/audio').replace(
-      queryParameters: {'v': videoId},
-    );
-    final req = http.Request('GET', uri);
-    final res = await _client.send(req).timeout(const Duration(seconds: 95));
-    if (res.statusCode != 200) {
-      final errBody = await res.stream.bytesToString();
+
+    // 1. Trigger Gradio 5 API call
+    final callResp = await _client
+        .post(
+          Uri.parse('$normalized/gradio_api/call/download_audio'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'data': [videoId],
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    if (callResp.statusCode != 200) {
       throw StateError(
-        'Server YouTube lỗi HTTP ${res.statusCode}: ${errBody.length > 180 ? errBody.substring(0, 180) : errBody}',
+        'Server YouTube lỗi HTTP ${callResp.statusCode}: ${callResp.body.length > 160 ? callResp.body.substring(0, 160) : callResp.body}',
       );
     }
 
-    final ctype = (res.headers['content-type'] ?? '').toLowerCase();
-    if (ctype.contains('text/html')) {
-      throw StateError(
-        'Server trả về trang web thay vì AAC (kiểm tra lại URL Space hoặc cập nhật app.py).',
-      );
+    final callJson = jsonDecode(callResp.body) as Map<String, dynamic>;
+    final eventId = callJson['event_id']?.toString() ?? '';
+    if (eventId.isEmpty) {
+      throw StateError('Server YouTube không trả về event_id.');
+    }
+
+    onProgress(0.15);
+    checkCancelled();
+
+    // 2. Poll SSE result from Gradio 5
+    final sseResp = await _client
+        .get(Uri.parse('$normalized/gradio_api/call/download_audio/$eventId'))
+        .timeout(const Duration(seconds: 120));
+
+    if (sseResp.statusCode != 200) {
+      throw StateError('Server YouTube lỗi SSE HTTP ${sseResp.statusCode}.');
+    }
+
+    final sseText = utf8.decode(sseResp.bodyBytes, allowMalformed: true);
+    String? eventType;
+    String? dataLine;
+    for (final rawLine in sseText.split('\n')) {
+      final line = rawLine.trim();
+      if (line.startsWith('event:')) {
+        eventType = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLine = line.substring(5).trim();
+      }
+    }
+
+    if (eventType == 'error') {
+      throw StateError('Server YouTube báo lỗi: ${dataLine ?? "không rõ"}');
+    }
+    if (dataLine == null || dataLine.isEmpty) {
+      throw StateError('Server YouTube không trả về dữ liệu file.');
+    }
+
+    final decoded = jsonDecode(dataLine);
+    String? fileUrl;
+    if (decoded is List && decoded.isNotEmpty) {
+      final first = decoded.first;
+      if (first is Map<String, dynamic>) {
+        fileUrl = first['url']?.toString();
+        if ((fileUrl == null || fileUrl.isEmpty) && first['path'] != null) {
+          fileUrl = '$normalized/gradio_api/file=${first['path']}';
+        }
+      }
+    }
+    if (fileUrl == null || fileUrl.isEmpty) {
+      throw StateError('Không tìm thấy link tải AAC từ server.');
+    }
+
+    onProgress(0.45);
+    checkCancelled();
+
+    // 3. Download the generated .aac file
+    final req = http.Request('GET', Uri.parse(fileUrl));
+    final res = await _client.send(req).timeout(const Duration(seconds: 60));
+    if (res.statusCode != 200) {
+      throw StateError('Tải file AAC từ server thất bại (HTTP ${res.statusCode}).');
     }
 
     final total = res.contentLength ?? 0;
@@ -272,14 +333,14 @@ class YoutubeService {
       checkCancelled();
       out.add(chunk);
       if (total > 0) {
-        onProgress(0.08 + (out.length / total).clamp(0.0, 1.0) * 0.90);
+        onProgress(0.45 + (out.length / total).clamp(0.0, 1.0) * 0.53);
       }
     }
     final result = out.takeBytes();
     if (result.length < 1024 ||
         result[0] != 0xFF ||
         (result[1] & 0xF6) != 0xF0) {
-      throw StateError('Server YouTube trả về file không đúng định dạng AAC.');
+      throw StateError('File tải về từ server không đúng định dạng AAC.');
     }
     return result;
   }
