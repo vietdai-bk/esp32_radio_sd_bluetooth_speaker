@@ -2,9 +2,11 @@ import 'package:esp32_audio_app/models/speaker_models.dart';
 import 'package:esp32_audio_app/state/speaker_controller.dart';
 import 'package:esp32_audio_app/theme/app_theme.dart';
 import 'package:esp32_audio_app/utils/qr_parser.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 class QrScannerScreen extends StatefulWidget {
@@ -15,9 +17,40 @@ class QrScannerScreen extends StatefulWidget {
 }
 
 class _QrScannerScreenState extends State<QrScannerScreen> {
-  final MobileScannerController _scannerController = MobileScannerController();
+  final MobileScannerController _scannerController = MobileScannerController(
+    autoStart: false,
+    detectionSpeed: DetectionSpeed.normal,
+  );
   bool _isProcessing = false;
   bool _torchOn = false;
+  bool _permissionDenied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureCameraAndStart());
+  }
+
+  Future<void> _ensureCameraAndStart() async {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      try {
+        var status = await Permission.camera.status;
+        if (!status.isGranted) {
+          status = await Permission.camera.request();
+        }
+        if (!status.isGranted) {
+          if (mounted) setState(() => _permissionDenied = true);
+          return;
+        }
+      } catch (_) {}
+    }
+    if (mounted) setState(() => _permissionDenied = false);
+    try {
+      await _scannerController.start();
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -153,23 +186,85 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Không thể mở camera trực tiếp trên thiết bị này.',
+                          _permissionDenied
+                              ? 'Ứng dụng chưa có quyền Camera.'
+                              : 'Không thể mở camera (${error.errorCode.name}).',
                           textAlign: TextAlign.center,
                           style:
                               AppType.bodyStrong.copyWith(color: Colors.white),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Bạn vẫn có thể nhập chuỗi QR thủ công bên dưới.',
+                          error.errorDetails?.message ??
+                              'Bạn có thể cấp quyền camera hoặc nhập chuỗi QR thủ công bên dưới.',
                           textAlign: TextAlign.center,
                           style: AppType.small.copyWith(
                             color: Colors.white.alphaPct(0.72),
                           ),
                         ),
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _ensureCameraAndStart,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: const Text('Thử lại'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: openAppSettings,
+                              icon: const Icon(Icons.settings_rounded, size: 18),
+                              label: const Text('Cài đặt quyền'),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
                 ),
+                if (_permissionDenied)
+                  Container(
+                    color: AppColors.inkPrimary,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.videocam_off_rounded,
+                          size: 56,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Cần cấp quyền Camera để quét mã QR.',
+                          textAlign: TextAlign.center,
+                          style:
+                              AppType.bodyStrong.copyWith(color: Colors.white),
+                        ),
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: _ensureCameraAndStart,
+                              icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                              label: const Text('Cấp quyền Camera'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: openAppSettings,
+                              icon: const Icon(Icons.settings_rounded, size: 18),
+                              label: const Text('Cài đặt'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 Center(
                   child: Container(
                     width: 230,

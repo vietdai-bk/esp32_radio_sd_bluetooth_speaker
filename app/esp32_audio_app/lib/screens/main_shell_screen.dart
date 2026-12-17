@@ -1,3 +1,4 @@
+import 'package:esp32_audio_app/models/speaker_models.dart';
 import 'package:esp32_audio_app/screens/connection_qr_screen.dart';
 import 'package:esp32_audio_app/screens/player_screen.dart';
 import 'package:esp32_audio_app/screens/radio_screen.dart';
@@ -7,7 +8,9 @@ import 'package:esp32_audio_app/state/speaker_controller.dart';
 import 'package:esp32_audio_app/theme/app_theme.dart';
 import 'package:esp32_audio_app/widgets/mini_player_bar.dart';
 import 'package:esp32_audio_app/widgets/upload_progress_banner.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 class MainShellScreen extends StatefulWidget {
@@ -31,6 +34,68 @@ class _NavItemData {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   int _selectedTab = 0;
+  String? _promptedFirmwareTag;
+  bool _showingFirmwareDialog = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _requestNotificationPermission());
+  }
+
+  Future<void> _requestNotificationPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final status = await Permission.notification.status;
+      if (!status.isGranted) {
+        await Permission.notification.request();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _showFirmwareUpdateDialog(
+    SpeakerController controller,
+    OtaInfo ota,
+    GithubFirmwareUpdate upd,
+  ) async {
+    try {
+      final mb = (upd.sizeBytes / 1048576).toStringAsFixed(2);
+      final shouldUpdate = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.bgSurface,
+          title: Text('Có bản firmware mới (${upd.tagName})', style: AppType.heading),
+          content: Text(
+            'Loa đang chạy ${ota.version}. Bản mới ${upd.tagName} ($mb MB) đã phát hành trên GitHub.\n\nBạn có muốn tải về và cập nhật OTA ngay không?',
+            style: AppType.body,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Để sau'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Cập nhật ngay'),
+            ),
+          ],
+        ),
+      );
+      if (shouldUpdate == true && mounted) {
+        _goToTab(4);
+        final err = await controller.downloadAndStartGithubOta();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(err ?? 'Đã nạp OTA xong, loa đang khởi động lại...'),
+            ),
+          );
+        }
+      }
+    } finally {
+      _showingFirmwareDialog = false;
+    }
+  }
 
   static const List<_NavItemData> _navItems = [
     _NavItemData(
@@ -68,6 +133,22 @@ class _MainShellScreenState extends State<MainShellScreen> {
   Widget build(BuildContext context) {
     final controller = context.watch<SpeakerController>();
     final s = controller.state;
+    final upd = controller.githubUpdate;
+    final ota = s.otaInfo;
+    if (upd != null &&
+        upd.hasNewerVersion &&
+        ota != null &&
+        ota.supported &&
+        !ota.pending &&
+        !controller.otaTask.isActive &&
+        !_showingFirmwareDialog &&
+        _promptedFirmwareTag != upd.tagName) {
+      _promptedFirmwareTag = upd.tagName;
+      _showingFirmwareDialog = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showFirmwareUpdateDialog(controller, ota, upd);
+      });
+    }
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 840;
 

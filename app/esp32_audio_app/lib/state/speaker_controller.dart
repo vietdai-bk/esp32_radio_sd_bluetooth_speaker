@@ -73,6 +73,7 @@ class SpeakerController extends ChangeNotifier {
 
   bool _checkingGithubUpdate = false;
   bool get checkingGithubUpdate => _checkingGithubUpdate;
+  bool _hasAutoCheckedGithub = false;
   bool _isPollInFlight = false;
   bool _wasReachable = false;
   bool? _lastSdOk;
@@ -520,6 +521,10 @@ class SpeakerController extends ChangeNotifier {
       final info = await _api.fetchOtaInfo(_state.espIp);
       _state = _state.copyWith(otaInfo: info);
       notifyListeners();
+      if (!_hasAutoCheckedGithub && info.supported && !info.pending) {
+        _hasAutoCheckedGithub = true;
+        unawaited(checkGithubFirmwareUpdate());
+      }
     } catch (_) {}
   }
 

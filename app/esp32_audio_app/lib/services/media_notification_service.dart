@@ -128,8 +128,8 @@ Future<SpeakerMediaHandler> initMediaServiceSafely() async {
         androidNotificationChannelName: 'Điều khiển Hydros Speaker',
         androidNotificationChannelDescription:
             'Hiển thị pop-up điều khiển phát nhạc trên màn hình khóa khi loa đang phát.',
-        androidNotificationOngoing: false,
-        androidStopForegroundOnPause: false,
+        androidNotificationOngoing: true,
+        androidStopForegroundOnPause: true,
       ),
     );
     handler.markAttached();
