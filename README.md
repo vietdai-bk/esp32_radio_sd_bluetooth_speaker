@@ -12,11 +12,36 @@ source_code/
 │   ├── main/               # Core firmware (audio, radio, ST7789 LCD UI, OTA web, NVS, battery ADC)
 │   ├── test/               # Host-side logic & UI unit tests
 │   └── partitions.csv      # Dual-OTA partition table (ota_0 / ota_1)
-└── app/
-    └── esp32_audio_app/    # Flutter Companion App (Android)
-        ├── lib/            # UI screens, state management, ESP32 API, YouTube downloader & Radio
-        └── android/        # Android native bridges (EJS solver & live Radio preview)
+├── app/
+│   └── esp32_audio_app/    # Flutter Companion App (Android)
+│       ├── lib/            # UI screens, state management, ESP32 API, YouTube downloader & Radio
+│       └── android/        # Android native bridges (EJS solver & live Radio preview)
+├── schematic_pcb/          # KiCad schematic, PCB layout & PDF exports
+└── 3d_box/                 # 3D printable enclosure (.stl) & assembly previews
 ```
+
+---
+
+## Hardware Design (Schematic, PCB & 3D Enclosure)
+
+### Schematic & PCB (KiCad)
+- **KiCad files**: [loa_esp32c3.kicad_sch](schematic_pcb/loa_esp32c3.kicad_sch) · [loa_esp32c3.kicad_pcb](schematic_pcb/loa_esp32c3.kicad_pcb)
+- **PDF exports**: [schematic.pdf](schematic_pcb/schematic.pdf) · [mach_in.pdf](schematic_pcb/mach_in.pdf)
+
+![ESP32-C3 Speaker PCB](schematic_pcb/Screenshot%20from%202026-12-17%2011-54-16.png)
+
+### 3D Printable Enclosure
+- **STL files**: [mat_loa.stl](3d_box/mat_loa.stl) (front panel) · [than_hop.stl](3d_box/than_hop.stl) (main body)
+
+| Enclosure Exterior | Enclosure Interior |
+|---|---|
+| ![3D Enclosure Exterior](3d_box/xem_hop.png) | ![3D Enclosure Interior](3d_box/xem_long_hop.png) |
+
+---
+
+## Downloads (Prebuilt Release)
+
+Prebuilt Android APK (`HydrosSpeaker-v1.0.0.apk`) and ESP32-C3 OTA firmware (`loa.bin`) are available on the [GitHub Releases](https://github.com/vietdai-bk/esp32_radio_sd_bluetooth_speaker/releases/tag/v1.0.0) page.
 
 ---
 
