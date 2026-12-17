@@ -4,9 +4,9 @@ Mobile companion application built with **Flutter** to control the **ESP32-C3 Sm
 
 ## Screenshots
 
-| Screen 1 | Screen 2 |
-|---|---|
-| <img src="assets/screen.jpg" width="280" alt="Hydros Speaker App Screen 1"> | <img src="assets/screen1.jpg" width="280" alt="Hydros Speaker App Screen 2"> |
+| Screen 1 | Screen 2 | Screen 3 |
+|---|---|---|
+| <img src="assets/screen.jpg" width="240" alt="Hydros Speaker App Screen 1"> | <img src="assets/screen1.jpg" width="240" alt="Hydros Speaker App Screen 2"> | <img src="assets/screen2.jpg" width="240" alt="Hydros Speaker App Screen 3"> |
 
 ## Key Features
 1. **Lock-Screen Media Pop-up**:

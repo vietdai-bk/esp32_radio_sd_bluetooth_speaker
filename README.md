@@ -39,9 +39,9 @@ source_code/
 
 ### Flutter App Screenshots
 
-| App Screen 1 | App Screen 2 |
-|---|---|
-| <img src="app/esp32_audio_app/assets/screen.jpg" width="280" alt="Hydros Speaker App Screen 1"> | <img src="app/esp32_audio_app/assets/screen1.jpg" width="280" alt="Hydros Speaker App Screen 2"> |
+| App Screen 1 | App Screen 2 | App Screen 3 |
+|---|---|---|
+| <img src="app/esp32_audio_app/assets/screen.jpg" width="240" alt="Hydros Speaker App Screen 1"> | <img src="app/esp32_audio_app/assets/screen1.jpg" width="240" alt="Hydros Speaker App Screen 2"> | <img src="app/esp32_audio_app/assets/screen2.jpg" width="240" alt="Hydros Speaker App Screen 3"> |
 
 ---
 
