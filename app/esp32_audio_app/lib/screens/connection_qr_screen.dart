@@ -36,6 +36,45 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
     super.dispose();
   }
 
+  Future<void> _checkGithubFirmware(
+    BuildContext context,
+    SpeakerController controller,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final err = await controller.checkGithubFirmwareUpdate();
+    if (!context.mounted) return;
+    if (err != null) {
+      messenger.showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
+    final upd = controller.githubUpdate;
+    if (upd != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            upd.hasNewerVersion
+                ? 'Có bản firmware mới: ${upd.tagName}'
+                : 'Loa đang ở bản mới nhất (${upd.tagName})',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _startGithubOta(
+    BuildContext context,
+    SpeakerController controller,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final err = await controller.downloadAndStartGithubOta();
+    if (!context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Đã nạp OTA xong, loa đang khởi động lại...'),
+      ),
+    );
+  }
+
   Future<void> _pickAndStartOta(
     BuildContext context,
     SpeakerController controller,
@@ -473,18 +512,103 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                             ],
                           ),
                         ),
-                        FilledButton(
+                        IconButton(
+                          tooltip: 'Chọn file .bin từ máy',
                           onPressed: (ota == null ||
                                   !ota.supported ||
                                   ota.pending ||
                                   otaTask.isActive)
                               ? null
                               : () => _pickAndStartOta(context, controller),
+                          style: IconButton.styleFrom(
+                            backgroundColor: AppColors.bgWell,
+                            foregroundColor: AppColors.inkPrimary,
+                            fixedSize: const Size(38, 38),
+                          ),
+                          icon: const Icon(Icons.folder_open_rounded, size: 18),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: (controller.checkingGithubUpdate ||
+                                  otaTask.isActive)
+                              ? null
+                              : () => _checkGithubFirmware(context, controller),
                           style: AppButtonStyles.tonalSmall,
-                          child: const Text('Cập nhật'),
+                          child: Text(
+                            controller.checkingGithubUpdate
+                                ? 'Đang kiểm tra...'
+                                : 'Kiểm tra cập nhật',
+                          ),
                         ),
                       ],
                     ),
+                    if (controller.githubUpdate != null) ...[
+                      const SizedBox(height: 10),
+                      Builder(builder: (_) {
+                        final upd = controller.githubUpdate!;
+                        final canFlash = ota != null &&
+                            ota.supported &&
+                            !ota.pending &&
+                            !otaTask.isActive;
+                        final mb = (upd.sizeBytes / 1048576).toStringAsFixed(2);
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: upd.hasNewerVersion
+                                ? AppColors.accentSoft
+                                : AppColors.bgWell,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: upd.hasNewerVersion
+                                  ? AppColors.accent
+                                  : AppColors.hairline,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      upd.hasNewerVersion
+                                          ? 'Có bản mới: ${upd.tagName}'
+                                          : 'Bản mới nhất: ${upd.tagName}',
+                                      style: AppType.smallStrong.copyWith(
+                                        color: upd.hasNewerVersion
+                                            ? AppColors.accentInk
+                                            : AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${upd.assetName} · $mb MB',
+                                      style: AppType.small,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                onPressed: canFlash
+                                    ? () => _startGithubOta(context, controller)
+                                    : null,
+                                style: AppButtonStyles.tonalSmall,
+                                child: Text(
+                                  upd.hasNewerVersion
+                                      ? 'Tải & Cập nhật'
+                                      : 'Nạp lại',
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
                     if (ota != null && (ota.pending || ota.hasBackup)) ...[
                       const SizedBox(height: 10),
                       Wrap(
@@ -564,7 +688,8 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                                   ),
                               ],
                             ),
-                            if (otaTask.stage == OtaStage.uploading) ...[
+                            if (otaTask.stage == OtaStage.downloading ||
+                                otaTask.stage == OtaStage.uploading) ...[
                               const SizedBox(height: 6),
                               LinearProgressIndicator(
                                 value: otaTask.progress,

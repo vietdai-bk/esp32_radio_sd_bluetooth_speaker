@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:esp32_audio_app/models/speaker_models.dart';
@@ -8,6 +9,7 @@ import 'package:esp32_audio_app/services/media_notification_service.dart';
 import 'package:esp32_audio_app/services/youtube_service.dart';
 import 'package:esp32_audio_app/utils/filename_normalizer.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SpeakerController extends ChangeNotifier {
@@ -65,6 +67,12 @@ class SpeakerController extends ChangeNotifier {
   bool _cancelUploadFlag = false;
   bool _cancelOtaFlag = false;
   bool _isBusy = false;
+
+  GithubFirmwareUpdate? _githubUpdate;
+  GithubFirmwareUpdate? get githubUpdate => _githubUpdate;
+
+  bool _checkingGithubUpdate = false;
+  bool get checkingGithubUpdate => _checkingGithubUpdate;
   bool _isPollInFlight = false;
   bool _wasReachable = false;
   bool? _lastSdOk;
@@ -1243,6 +1251,158 @@ class SpeakerController extends ChangeNotifier {
     } finally {
       _isBusy = false;
       unawaited(refreshOtaInfo());
+    }
+  }
+
+  static const String _githubLatestReleaseUrl =
+      'https://api.github.com/repos/vietdai-bk/esp32_radio_sd_bluetooth_speaker/releases/latest';
+
+  static List<int> _parseSemver(String raw) {
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    final core = cleaned.split(RegExp(r'[-+]')).first;
+    final parts = core.split('.');
+    return List<int>.generate(
+      3,
+      (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+    );
+  }
+
+  static int _compareSemver(String a, String b) {
+    final pa = _parseSemver(a);
+    final pb = _parseSemver(b);
+    for (var i = 0; i < 3; i++) {
+      if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+    }
+    return 0;
+  }
+
+  Future<String?> checkGithubFirmwareUpdate() async {
+    if (_checkingGithubUpdate) return null;
+    _checkingGithubUpdate = true;
+    notifyListeners();
+    try {
+      final resp = await http.get(
+        Uri.parse(_githubLatestReleaseUrl),
+        headers: const {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'HydrosSpeakerApp/1.0',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) {
+        return 'Không kiểm tra được GitHub (HTTP ${resp.statusCode}).';
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final tagName = (data['tag_name'] as String? ?? '').trim();
+      final assets = (data['assets'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      Map<String, dynamic>? binAsset;
+      for (final a in assets) {
+        final name = (a['name'] as String? ?? '').toLowerCase();
+        if (name == 'loa.bin') {
+          binAsset = a;
+          break;
+        }
+        if (name.endsWith('.bin') && binAsset == null) {
+          binAsset = a;
+        }
+      }
+      if (binAsset == null) {
+        return 'Bản phát hành $tagName trên GitHub chưa có file firmware .bin.';
+      }
+      final assetName = binAsset['name'] as String? ?? 'loa.bin';
+      final downloadUrl = binAsset['browser_download_url'] as String? ?? '';
+      final sizeBytes = (binAsset['size'] as num?)?.toInt() ?? 0;
+      if (downloadUrl.isEmpty) {
+        return 'Không tìm thấy link tải file .bin trên GitHub.';
+      }
+      final currentVer = _state.otaInfo?.version ?? '';
+      final newer = tagName.isNotEmpty &&
+          (currentVer.isEmpty || _compareSemver(tagName, currentVer) > 0);
+      _githubUpdate = GithubFirmwareUpdate(
+        tagName: tagName,
+        assetName: assetName,
+        downloadUrl: downloadUrl,
+        sizeBytes: sizeBytes,
+        hasNewerVersion: newer,
+      );
+      return null;
+    } catch (e) {
+      return 'Lỗi kiểm tra GitHub: $e';
+    } finally {
+      _checkingGithubUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> downloadAndStartGithubOta() async {
+    final update = _githubUpdate;
+    if (update == null) {
+      return 'Hãy kiểm tra bản cập nhật từ GitHub trước.';
+    }
+    if (_state.isDemoMode) {
+      return 'Hãy tắt chế độ Demo để nạp OTA lên loa thật.';
+    }
+    final maxSz = _state.otaInfo?.maxSize ?? 0;
+    if (maxSz > 0 && update.sizeBytes > maxSz) {
+      return 'File firmware (${update.sizeBytes} B) vượt quá phân vùng OTA ($maxSz B).';
+    }
+
+    _cancelOtaFlag = false;
+    _isBusy = true;
+    _otaTask = OtaTaskState(
+      stage: OtaStage.downloading,
+      fileName: update.assetName,
+      progress: 0.0,
+      message: 'Đang tải ${update.assetName} (${update.tagName}) từ GitHub...',
+      isActive: true,
+    );
+    notifyListeners();
+
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(update.downloadUrl))
+        ..headers['User-Agent'] = 'HydrosSpeakerApp/1.0';
+      final resp = await client.send(req).timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) {
+        throw StateError('Tải firmware thất bại (HTTP ${resp.statusCode}).');
+      }
+      final total = resp.contentLength ?? update.sizeBytes;
+      final bytes = <int>[];
+      await for (final chunk in resp.stream) {
+        if (_cancelOtaFlag) {
+          throw StateError('Đã hủy tải firmware.');
+        }
+        bytes.addAll(chunk);
+        if (total > 0) {
+          final p = (bytes.length / total).clamp(0.0, 1.0);
+          _otaTask = _otaTask.copyWith(
+            stage: OtaStage.downloading,
+            progress: p,
+            message: 'Đang tải từ GitHub ${(p * 100).round()}%',
+          );
+          notifyListeners();
+        }
+      }
+      if (bytes.isEmpty) {
+        throw StateError('File firmware tải về bị rỗng.');
+      }
+      client.close();
+      return await startOtaUpdate(
+        fileName: update.assetName,
+        sizeBytes: bytes.length,
+        byteStream: Stream<List<int>>.value(bytes),
+      );
+    } catch (e) {
+      client.close();
+      _isBusy = false;
+      _otaTask = _otaTask.copyWith(
+        stage: OtaStage.failed,
+        message: e.toString(),
+        isActive: false,
+      );
+      notifyListeners();
+      return e.toString();
     }
   }
 

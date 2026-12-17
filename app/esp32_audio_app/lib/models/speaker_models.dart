@@ -352,11 +352,28 @@ class OtaInfo {
 
 enum OtaStage {
   idle,
+  downloading,
   waitingConfirm,
   uploading,
   rebooting,
   completed,
   failed,
+}
+
+class GithubFirmwareUpdate {
+  const GithubFirmwareUpdate({
+    required this.tagName,
+    required this.assetName,
+    required this.downloadUrl,
+    required this.sizeBytes,
+    required this.hasNewerVersion,
+  });
+
+  final String tagName;
+  final String assetName;
+  final String downloadUrl;
+  final int sizeBytes;
+  final bool hasNewerVersion;
 }
 
 class OtaTaskState {
