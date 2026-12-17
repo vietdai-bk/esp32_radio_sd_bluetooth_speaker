@@ -399,13 +399,66 @@ class MainActivity : AudioServiceActivity() {
 
         var done = false
         lateinit var wv: WebView
-        val timeoutRunnable = Runnable {
-            if (!done) {
-                done = true
+        var webUa = ""
+
+        fun finishWith(pot: String?) {
+            if (done) return
+            done = true
+            mainHandler.post {
                 wv.stopLoading()
                 wv.destroy()
                 if (poTokenWebView === wv) poTokenWebView = null
-                result.success(null)
+                if (!pot.isNullOrEmpty()) {
+                    Log.d(logTag, "Captured PO Token (len=${pot.length})")
+                    result.success(mapOf("pot" to pot, "ua" to webUa))
+                } else {
+                    result.success(null)
+                }
+            }
+        }
+
+        val timeoutRunnable = Runnable {
+            Log.d(logTag, "PO Token WebView timed out")
+            finishWith(null)
+        }
+
+        val hookJs = """
+            (function() {
+              try {
+                if (!window.__potHooked) {
+                  window.__potHooked = true;
+                  var checkBody = function(b) {
+                    if (typeof b === 'string' && b.indexOf('poToken') >= 0) {
+                      var m = b.match(/"poToken"\s*:\s*"([^"]+)"/);
+                      if (m && m[1]) PoTokenBridge.onPoToken(m[1]);
+                    }
+                  };
+                  var origFetch = window.fetch;
+                  if (origFetch) {
+                    window.fetch = function(input, init) {
+                      try { checkBody(init && init.body); } catch (e) {}
+                      return origFetch.apply(this, arguments);
+                    };
+                  }
+                  var origSend = XMLHttpRequest.prototype.send;
+                  XMLHttpRequest.prototype.send = function(body) {
+                    try { checkBody(body); } catch (e) {}
+                    return origSend.apply(this, arguments);
+                  };
+                }
+                var v = document.querySelector('video');
+                if (v) { v.muted = true; v.play().catch(function(){}); }
+              } catch (e) {}
+            })();
+        """.trimIndent()
+
+        val bridge = object {
+            @JavascriptInterface
+            fun onPoToken(pot: String?) {
+                if (!pot.isNullOrEmpty()) {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    finishWith(pot)
+                }
             }
         }
 
@@ -413,8 +466,14 @@ class MainActivity : AudioServiceActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            val ua = settings.userAgentString ?: ""
+            webUa = settings.userAgentString ?: ""
+            addJavascriptInterface(bridge, "PoTokenBridge")
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    view?.evaluateJavascript(hookJs, null)
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest?
@@ -424,15 +483,8 @@ class MainActivity : AudioServiceActivity() {
                     if (!done && host.contains("googlevideo.com") && url.path == "/videoplayback") {
                         val pot = url.getQueryParameter("pot")
                         if (!pot.isNullOrEmpty()) {
-                            done = true
                             mainHandler.removeCallbacks(timeoutRunnable)
-                            Log.d(logTag, "Captured PO Token from WebView (len=${pot.length})")
-                            mainHandler.post {
-                                wv.stopLoading()
-                                wv.destroy()
-                                if (poTokenWebView === wv) poTokenWebView = null
-                                result.success(mapOf("pot" to pot, "ua" to ua))
-                            }
+                            finishWith(pot)
                         }
                     }
                     return null
@@ -440,12 +492,7 @@ class MainActivity : AudioServiceActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (!done) {
-                        view?.evaluateJavascript(
-                            "(function(){try{var v=document.querySelector('video');if(v){v.muted=true;v.play().catch(function(){});}}catch(e){}})();",
-                            null
-                        )
-                    }
+                    if (!done) view?.evaluateJavascript(hookJs, null)
                 }
             }
         }
