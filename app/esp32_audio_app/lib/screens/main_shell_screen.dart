@@ -32,7 +32,8 @@ class _NavItemData {
   final IconData selectedIcon;
 }
 
-class _MainShellScreenState extends State<MainShellScreen> {
+class _MainShellScreenState extends State<MainShellScreen>
+    with WidgetsBindingObserver {
   int _selectedTab = 0;
   String? _promptedFirmwareTag;
   bool _showingFirmwareDialog = false;
@@ -40,7 +41,25 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _requestNotificationPermission());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final controller = context.read<SpeakerController>();
+      final ota = controller.state.otaInfo;
+      if (ota != null && ota.supported && !ota.pending && !controller.otaTask.isActive) {
+        controller.checkGithubFirmwareUpdate();
+      }
+    }
   }
 
   Future<void> _requestNotificationPermission() async {
