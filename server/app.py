@@ -18,10 +18,10 @@ def _zero_gpu_noop():
     return "OK"
 
 
-def download_audio_file(video_id: str) -> str:
+def download_audio_file(video_id: str) -> tuple[str | None, str]:
     vid = (video_id or "").strip()
     if not VIDEO_ID_RE.match(vid):
-        raise gr.Error("Invalid YouTube video ID")
+        return None, "Invalid YouTube video ID"
 
     cookies_file = None
     raw_cookies = os.environ.get("YT_COOKIES", "").strip()
@@ -48,15 +48,15 @@ def download_audio_file(video_id: str) -> str:
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         except subprocess.TimeoutExpired:
-            raise gr.Error("yt-dlp timed out")
+            return None, "yt-dlp timed out"
 
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "yt-dlp failed").strip()
-            raise gr.Error(err[-400:])
+            return None, err[-400:]
 
         downloaded = [p for p in Path(tmpdir).iterdir() if p.is_file()]
         if not downloaded:
-            raise gr.Error("No audio file produced")
+            return None, "No audio file produced"
         src_file = downloaded[0]
 
         ff_cmd = [
@@ -80,13 +80,13 @@ def download_audio_file(video_id: str) -> str:
         try:
             ff = subprocess.run(ff_cmd, capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired:
-            raise gr.Error("ffmpeg timed out")
+            return None, "ffmpeg timed out"
 
         if ff.returncode != 0 or not aac_path.exists():
             err = (ff.stderr or "ffmpeg failed").strip()
-            raise gr.Error(err[-400:])
+            return None, err[-400:]
 
-    return str(aac_path)
+    return str(aac_path), ""
 
 
 with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
@@ -95,10 +95,11 @@ with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
         vid_in = gr.Textbox(label="YouTube Video ID", placeholder="dQw4w9WgXcQ")
         dl_btn = gr.Button("Extract AAC")
     file_out = gr.File(label="AAC Output")
+    err_out = gr.Textbox(label="Status / Error")
     dl_btn.click(
         download_audio_file,
         inputs=vid_in,
-        outputs=file_out,
+        outputs=[file_out, err_out],
         api_name="download_audio",
     )
 

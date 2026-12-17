@@ -304,6 +304,7 @@ class YoutubeService {
 
     final decoded = jsonDecode(dataLine);
     String? fileUrl;
+    String? serverErr;
     if (decoded is List && decoded.isNotEmpty) {
       final first = decoded.first;
       if (first is Map<String, dynamic>) {
@@ -312,9 +313,15 @@ class YoutubeService {
           fileUrl = '$normalized/gradio_api/file=${first['path']}';
         }
       }
+      if (decoded.length > 1 && decoded[1] != null) {
+        final msg = decoded[1].toString().trim();
+        if (msg.isNotEmpty) serverErr = msg;
+      }
     }
     if (fileUrl == null || fileUrl.isEmpty) {
-      throw StateError('Không tìm thấy link tải AAC từ server.');
+      throw StateError(
+        serverErr ?? 'Không tìm thấy link tải AAC từ server.',
+      );
     }
 
     onProgress(0.45);
