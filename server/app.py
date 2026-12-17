@@ -4,10 +4,12 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import gradio as gr
+import spaces
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import Response
 
 api = FastAPI(title="Hydros Speaker YouTube Audio API", version="1.0.0")
 
@@ -21,22 +23,10 @@ api.add_middleware(
 VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
 COOKIES_PATH = Path("/tmp/yt_cookies.txt")
 
-try:
-    import spaces
 
-    @spaces.GPU
-    def _zero_gpu_noop():
-        return None
-except Exception:
-    pass
-
-
-def _ensure_cookies_file() -> str | None:
-    raw = os.environ.get("YT_COOKIES", "").strip()
-    if not raw:
-        return None
-    COOKIES_PATH.write_text(raw, encoding="utf-8")
-    return str(COOKIES_PATH)
+@spaces.GPU
+def _zero_gpu_noop():
+    return "OK"
 
 
 @api.get("/health")
@@ -50,7 +40,12 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
     if not VIDEO_ID_RE.match(video_id):
         raise HTTPException(status_code=400, detail="Invalid YouTube video ID")
 
-    cookies_file = _ensure_cookies_file()
+    cookies_file = None
+    raw_cookies = os.environ.get("YT_COOKIES", "").strip()
+    if raw_cookies:
+        COOKIES_PATH.write_text(raw_cookies, encoding="utf-8")
+        cookies_file = str(COOKIES_PATH)
+
     with tempfile.TemporaryDirectory() as tmpdir:
         raw_tpl = str(Path(tmpdir) / f"{video_id}.%(ext)s")
         aac_path = Path(tmpdir) / f"{video_id}.aac"
@@ -69,12 +64,7 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
         cmd.append(f"https://www.youtube.com/watch?v={video_id}")
 
         try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=90,
-            )
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         except subprocess.TimeoutExpired:
             raise HTTPException(status_code=504, detail="yt-dlp timed out")
 
@@ -125,16 +115,17 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
         )
 
 
-@api.get("/", response_class=HTMLResponse)
-def root():
-    return """<!doctype html>
-<html><head><meta charset="utf-8"><title>Hydros Speaker YouTube Audio API</title></head>
-<body style="font-family:system-ui,sans-serif;background:#0e1116;color:#f0f2f5;padding:32px">
-<h2>Hydros Speaker — YouTube Audio API</h2>
-<p>Service is running. Endpoint: <code>GET /audio?v=&lt;YOUTUBE_VIDEO_ID&gt;</code></p>
-</body></html>"""
+with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
+    gr.Markdown(
+        "# Hydros Speaker — YouTube Audio API\n"
+        "Endpoint: `GET /audio?v=<YOUTUBE_VIDEO_ID>`"
+    )
+    ping_btn = gr.Button("Check")
+    ping_out = gr.Textbox(label="Status")
+    ping_btn.click(_zero_gpu_noop, outputs=ping_out)
 
+app = gr.mount_gradio_app(api, demo, path="/")
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "7860"))
-    uvicorn.run(api, host="0.0.0.0", port=port)
+    uvicorn.run(app, host="0.0.0.0", port=port)
