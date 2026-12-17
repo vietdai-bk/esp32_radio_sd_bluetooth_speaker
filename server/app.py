@@ -2,23 +2,13 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import gradio as gr
 import spaces
-import uvicorn
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import HTTPException, Query
 from fastapi.responses import Response
-
-api = FastAPI(title="Hydros Speaker YouTube Audio API", version="1.0.0")
-
-api.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET"],
-    allow_headers=["*"],
-)
 
 VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
 COOKIES_PATH = Path("/tmp/yt_cookies.txt")
@@ -29,12 +19,10 @@ def _zero_gpu_noop():
     return "OK"
 
 
-@api.get("/health")
 def health():
     return {"ok": True}
 
 
-@api.get("/audio")
 def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
     video_id = v.strip()
     if not VIDEO_ID_RE.match(video_id):
@@ -124,8 +112,8 @@ with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
     ping_out = gr.Textbox(label="Status")
     ping_btn.click(_zero_gpu_noop, outputs=ping_out)
 
-app = gr.mount_gradio_app(api, demo, path="/")
-
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "7860"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    demo.launch(prevent_thread_lock=True)
+    demo.app.add_api_route("/health", health, methods=["GET"])
+    demo.app.add_api_route("/audio", download_audio, methods=["GET"])
+    threading.Event().wait()
