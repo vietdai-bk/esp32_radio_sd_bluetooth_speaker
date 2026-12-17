@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-app = FastAPI(title="Hydros Speaker YouTube Audio API (VPS)", version="1.0.0")
+app = FastAPI(title="Hydros Speaker YouTube Audio API (VPS)", version="1.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -54,8 +54,10 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
             "yt-dlp",
             "--no-playlist",
             "--no-warnings",
+            "--concurrent-fragments",
+            "4",
             "-f",
-            "bestaudio[ext=m4a]/bestaudio/best",
+            "140/bestaudio[ext=m4a]/bestaudio/best",
             "-o",
             raw_tpl,
         ]
@@ -84,32 +86,60 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
             raise HTTPException(status_code=502, detail="No audio file produced")
         src_file = downloaded[0]
 
-        ff_cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(src_file),
-            "-vn",
-            "-acodec",
-            "aac",
-            "-b:a",
-            "128k",
-            "-ar",
-            "44100",
-            "-ac",
-            "2",
-            "-f",
-            "adts",
-            str(aac_path),
-        ]
-        try:
-            ff = subprocess.run(ff_cmd, capture_output=True, text=True, timeout=60)
-        except subprocess.TimeoutExpired:
-            raise HTTPException(status_code=504, detail="ffmpeg timed out")
+        # Fast path: stream-copy AAC directly from M4A/MP4 without CPU re-encoding
+        copy_ok = False
+        if src_file.suffix.lower() in {".m4a", ".mp4", ".aac"}:
+            try:
+                ff_copy = subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-i",
+                        str(src_file),
+                        "-vn",
+                        "-acodec",
+                        "copy",
+                        "-f",
+                        "adts",
+                        str(aac_path),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                copy_ok = ff_copy.returncode == 0 and aac_path.exists()
+            except subprocess.TimeoutExpired:
+                copy_ok = False
 
-        if ff.returncode != 0 or not aac_path.exists():
-            err = (ff.stderr or "ffmpeg failed").strip()
-            raise HTTPException(status_code=500, detail=err[-400:])
+        if not copy_ok:
+            ff_cmd = [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(src_file),
+                "-vn",
+                "-acodec",
+                "aac",
+                "-b:a",
+                "128k",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                "-f",
+                "adts",
+                str(aac_path),
+            ]
+            try:
+                ff = subprocess.run(
+                    ff_cmd, capture_output=True, text=True, timeout=60
+                )
+            except subprocess.TimeoutExpired:
+                raise HTTPException(status_code=504, detail="ffmpeg timed out")
+
+            if ff.returncode != 0 or not aac_path.exists():
+                err = (ff.stderr or "ffmpeg failed").strip()
+                raise HTTPException(status_code=500, detail=err[-400:])
 
         data = aac_path.read_bytes()
         if len(data) < 1024 or data[0] != 0xFF or (data[1] & 0xF6) != 0xF0:
