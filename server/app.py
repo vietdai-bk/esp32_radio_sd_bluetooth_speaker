@@ -21,6 +21,15 @@ api.add_middleware(
 VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
 COOKIES_PATH = Path("/tmp/yt_cookies.txt")
 
+try:
+    import spaces
+
+    @spaces.GPU
+    def _zero_gpu_noop():
+        return None
+except Exception:
+    pass
+
 
 def _ensure_cookies_file() -> str | None:
     raw = os.environ.get("YT_COOKIES", "").strip()
