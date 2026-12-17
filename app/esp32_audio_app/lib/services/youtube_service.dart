@@ -172,6 +172,7 @@ class YoutubeService {
     String videoId, {
     required void Function(double progress) onProgress,
     bool Function()? isCancelled,
+    String? serverUrl,
   }) async {
     void checkCancelled() {
       if (isCancelled != null && isCancelled()) {
@@ -181,6 +182,20 @@ class YoutubeService {
 
     onProgress(0.03);
     checkCancelled();
+
+    final trimmedServer = (serverUrl ?? '').trim();
+    if (trimmedServer.isNotEmpty) {
+      final serverBytes = await _tryDownloadViaServer(
+        trimmedServer,
+        videoId,
+        onProgress: onProgress,
+        checkCancelled: checkCancelled,
+      );
+      if (serverBytes != null) {
+        onProgress(1.0);
+        return serverBytes;
+      }
+    }
 
     // Primary fast path: IOS 21.26.4 HLS AAC-LC segments (no EJS / no 1MB 403 cap)
     final hlsBytes = await _tryDownloadViaIosHls(
@@ -210,6 +225,45 @@ class YoutubeService {
       onProgress: onProgress,
       checkCancelled: checkCancelled,
     );
+  }
+
+  Future<Uint8List?> _tryDownloadViaServer(
+    String baseUrl,
+    String videoId, {
+    required void Function(double progress) onProgress,
+    required void Function() checkCancelled,
+  }) async {
+    try {
+      final normalized = baseUrl.endsWith('/')
+          ? baseUrl.substring(0, baseUrl.length - 1)
+          : baseUrl;
+      final uri = Uri.parse('$normalized/audio').replace(
+        queryParameters: {'v': videoId},
+      );
+      final req = http.Request('GET', uri);
+      final res = await _client.send(req).timeout(const Duration(seconds: 90));
+      if (res.statusCode != 200) return null;
+
+      final total = res.contentLength ?? 0;
+      final out = BytesBuilder(copy: false);
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 45))) {
+        checkCancelled();
+        out.add(chunk);
+        if (total > 0) {
+          onProgress(0.08 + (out.length / total).clamp(0.0, 1.0) * 0.90);
+        }
+      }
+      final result = out.takeBytes();
+      if (result.length < 1024 ||
+          result[0] != 0xFF ||
+          (result[1] & 0xF6) != 0xF0) {
+        return null;
+      }
+      return result;
+    } catch (e) {
+      if (e is StateError && e.message.contains('Đã hủy')) rethrow;
+      return null;
+    }
   }
 
   Future<Uint8List?> _tryDownloadViaIosHls(

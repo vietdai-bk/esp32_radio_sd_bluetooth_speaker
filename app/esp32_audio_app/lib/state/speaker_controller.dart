@@ -71,6 +71,9 @@ class SpeakerController extends ChangeNotifier {
   GithubFirmwareUpdate? _githubUpdate;
   GithubFirmwareUpdate? get githubUpdate => _githubUpdate;
 
+  String _youtubeServerUrl = '';
+  String get youtubeServerUrl => _youtubeServerUrl;
+
   bool _checkingGithubUpdate = false;
   bool get checkingGithubUpdate => _checkingGithubUpdate;
   bool _hasAutoCheckedGithub = false;
@@ -90,6 +93,7 @@ class SpeakerController extends ChangeNotifier {
   static const String _prefEspIp = 'esp_ip';
   static const String _prefDemoMode = 'demo_mode';
   static const String _prefPopupEnabled = 'lockscreen_popup';
+  static const String _prefYoutubeServerUrl = 'yt_server_url';
 
   Future<void> initialize() async {
     try {
@@ -97,6 +101,7 @@ class SpeakerController extends ChangeNotifier {
       final savedIp = prefs.getString(_prefEspIp);
       final savedDemo = prefs.getBool(_prefDemoMode);
       final savedPopup = prefs.getBool(_prefPopupEnabled);
+      _youtubeServerUrl = (prefs.getString(_prefYoutubeServerUrl) ?? '').trim();
 
       _state = _state.copyWith(
         espIp: (savedIp != null && savedIp.trim().isNotEmpty)
@@ -787,6 +792,15 @@ class SpeakerController extends ChangeNotifier {
     }
   }
 
+  Future<void> setYoutubeServerUrl(String url) async {
+    _youtubeServerUrl = url.trim();
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefYoutubeServerUrl, _youtubeServerUrl);
+    } catch (_) {}
+  }
+
   Future<void> setLockScreenPopupEnabled(bool enabled) async {
     _state = _state.copyWith(lockScreenPopupEnabled: enabled);
     try {
@@ -979,6 +993,7 @@ class SpeakerController extends ChangeNotifier {
       } else {
         final aacBytes = await _youtube.downloadAdtsAac(
           track.videoId,
+          serverUrl: _youtubeServerUrl,
           isCancelled: () => _cancelUploadFlag,
           onProgress: (p) {
             _uploadTask = _uploadTask.copyWith(
