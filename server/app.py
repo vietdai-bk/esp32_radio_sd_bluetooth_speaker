@@ -4,11 +4,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import gradio as gr
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 
 api = FastAPI(title="Hydros Speaker YouTube Audio API", version="1.0.0")
 
@@ -117,14 +116,16 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
         )
 
 
-with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
-    gr.Markdown(
-        "# Hydros Speaker — YouTube Audio API\n"
-        "Use `GET /audio?v=<YOUTUBE_VIDEO_ID>` to extract ADTS `.aac` audio."
-    )
+@api.get("/", response_class=HTMLResponse)
+def root():
+    return """<!doctype html>
+<html><head><meta charset="utf-8"><title>Hydros Speaker YouTube Audio API</title></head>
+<body style="font-family:system-ui,sans-serif;background:#0e1116;color:#f0f2f5;padding:32px">
+<h2>Hydros Speaker — YouTube Audio API</h2>
+<p>Service is running. Endpoint: <code>GET /audio?v=&lt;YOUTUBE_VIDEO_ID&gt;</code></p>
+</body></html>"""
 
-app = gr.mount_gradio_app(api, demo, path="/")
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "7860"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(api, host="0.0.0.0", port=port)
