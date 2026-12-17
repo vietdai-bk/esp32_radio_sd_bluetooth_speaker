@@ -54,8 +54,6 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
             "yt-dlp",
             "--no-playlist",
             "--no-warnings",
-            "--js-runtimes",
-            "node",
             "-f",
             "bestaudio[ext=m4a]/bestaudio/best",
             "-o",
