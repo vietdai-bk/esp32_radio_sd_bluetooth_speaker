@@ -2,6 +2,12 @@
 
 Mobile companion application built with **Flutter** to control the **ESP32-C3 Smart Audio & Internet Radio Speaker**.
 
+## Screenshots
+
+| Screen 1 | Screen 2 |
+|---|---|
+| <img src="assets/screen.jpg" width="280" alt="Hydros Speaker App Screen 1"> | <img src="assets/screen1.jpg" width="280" alt="Hydros Speaker App Screen 2"> |
+
 ## Key Features
 1. **Lock-Screen Media Pop-up**:
    - Integrates `audio_service` (`SpeakerMediaHandler`) + `AudioServiceActivity` in `AndroidManifest.xml` to show media controls (Previous / Play-Pause / Next / Stop) on the lock screen and notification shade while the speaker is playing.

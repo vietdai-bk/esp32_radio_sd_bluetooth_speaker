@@ -37,6 +37,12 @@ source_code/
 |---|---|
 | ![3D Enclosure Exterior](3d_box/xem_hop.png) | ![3D Enclosure Interior](3d_box/xem_long_hop.png) |
 
+### Flutter App Screenshots
+
+| App Screen 1 | App Screen 2 |
+|---|---|
+| <img src="app/esp32_audio_app/assets/screen.jpg" width="280" alt="Hydros Speaker App Screen 1"> | <img src="app/esp32_audio_app/assets/screen1.jpg" width="280" alt="Hydros Speaker App Screen 2"> |
+
 ---
 
 ## Downloads (Prebuilt Release)
