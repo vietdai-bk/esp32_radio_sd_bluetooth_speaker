@@ -1,0 +1,44 @@
+name: Build & Release Windows App
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag to attach the Windows build'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+          cache: true
+
+      - name: Install dependencies & build Windows release
+        working-directory: app/esp32_audio_app
+        run: |
+          flutter pub get
+          flutter build windows --release
+
+      - name: Package Windows release zip
+        working-directory: app/esp32_audio_app/build/windows/x64/runner/Release
+        shell: pwsh
+        run: |
+          Compress-Archive -Path * -DestinationPath "${{ github.workspace }}/HydrosSpeaker-${{ inputs.release_tag }}-windows-x64.zip" -Force
+
+      - name: Upload Windows zip to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.release_tag }}" "HydrosSpeaker-${{ inputs.release_tag }}-windows-x64.zip" --clobber
