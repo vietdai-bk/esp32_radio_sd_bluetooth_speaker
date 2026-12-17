@@ -115,5 +115,7 @@ with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
 if __name__ == "__main__":
     demo.launch(prevent_thread_lock=True)
     demo.app.add_api_route("/health", health, methods=["GET"])
+    demo.app.router.routes.insert(0, demo.app.router.routes.pop())
     demo.app.add_api_route("/audio", download_audio, methods=["GET"])
+    demo.app.router.routes.insert(0, demo.app.router.routes.pop())
     threading.Event().wait()
