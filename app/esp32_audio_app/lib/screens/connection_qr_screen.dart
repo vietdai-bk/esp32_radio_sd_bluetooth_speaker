@@ -118,58 +118,6 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
     }
   }
 
-  Future<void> _editYoutubeServerDialog(
-    BuildContext context,
-    SpeakerController controller,
-  ) async {
-    final ctrl = TextEditingController(text: controller.youtubeServerUrl);
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.bgSurface,
-        title: const Text('Server tải YouTube', style: AppType.heading),
-        content: TextField(
-          controller: ctrl,
-          style: AppType.body,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: 'URL Hugging Face Space',
-            hintText: 'https://username-space.hf.space',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Hủy'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(''),
-            child: const Text('Xóa'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (saved != null) {
-      await controller.setYoutubeServerUrl(saved);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              saved.isEmpty
-                  ? 'Đã xóa server YouTube'
-                  : 'Đã lưu server YouTube: $saved',
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _confirmRollback(
     BuildContext context,
     SpeakerController controller,
@@ -754,43 +702,6 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                         ),
                       ),
                     ],
-                  ],
-                ),
-              ),
-              const Divider(height: 1, color: AppColors.hairline),
-
-              // Server tải YouTube (Hugging Face Spaces)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Server YouTube', style: AppType.bodyStrong),
-                          const SizedBox(height: 2),
-                          Text(
-                            controller.youtubeServerUrl.isEmpty
-                                ? 'Chưa cấu hình (dùng trực tiếp)'
-                                : controller.youtubeServerUrl,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppType.small,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () =>
-                          _editYoutubeServerDialog(context, controller),
-                      style: AppButtonStyles.tonalSmall,
-                      child: const Text('Cài đặt'),
-                    ),
                   ],
                 ),
               ),
