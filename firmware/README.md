@@ -1,66 +1,64 @@
-# Firmware loa ESP32-C3 (ESP-IDF v5.5)
+# ESP32-C3 Speaker Firmware (ESP-IDF v5.5)
 
-## Cấu hình bo đầy đủ
+## Full PCB Configuration
 
-Cấu hình mặc định dùng núm RS25 để chọn Thẻ nhớ, Radio hoặc Bluetooth. Màn hình, HW-171, Wi-Fi và đọc điện áp pin được bật. Khi chưa lắp các nút J15, dùng trang web của loa để chọn bài, chọn kênh, phát/dừng và chỉnh âm lượng trong chế độ Thẻ nhớ hoặc Radio. Ở chế độ Bluetooth, điều khiển trên điện thoại đã ghép với MH-M28.
+By default, the RS25 rotary switch selects **SD Card**, **Radio**, or **Bluetooth**. The ST7789 LCD, HW-171 (PCF8574 + buttons/switch), Wi-Fi, and battery voltage sensing are enabled. When the J15 physical buttons are not populated, use the Flutter app to control playback, tracks, stations, and volume in SD Card or Radio mode. In Bluetooth mode, playback is controlled on the phone paired with the MH-M28 module.
 
-## Test PCB với màn hình và loa
+## PCB Test with Display & Audio
 
-Bật `LOA_PCB_TEST` khi dùng ST7789, HW-171, PCM5102A và PAM8403. Với nguồn phát **Radio Internet**, firmware chờ loa kết nối Wi-Fi có Internet rồi tự phát kênh đã lưu. Lần đầu dùng VOV1. Với nguồn phát **Thẻ SD**, cắm HW-125 và thẻ FAT32 có nhạc ở thư mục gốc. Firmware tự phát khi bật nguồn. Màn hình hiển thị tên kênh hoặc bài nhạc và trạng thái phát. Có thể dùng các nút Play, Next và Prev trên J15 nếu đã lắp.
+Enable `LOA_PCB_TEST` when testing with ST7789, HW-171, PCM5102A, and PAM8403:
+- **Internet Radio source**: Firmware connects to saved Wi-Fi and automatically plays the last saved station (defaults to VOV1 on first run).
+- **SD Card source**: Insert a FAT32 MicroSD card with audio files in the root directory into HW-125. Firmware auto-plays on boot and displays the track/station name and playback status. Play, Next, and Prev buttons on J15 work if populated.
 
-Nối J16.1 (R) với PAM8403 R-IN, J16.2 (AGND) với GND Audio và J16.3 (L) với L-IN. Tháo dây chạm GND khỏi GPIO10 vì GPIO10 là SCL của LCD.
+Connect `J16.1 (R)` to PAM8403 `R-IN`, `J16.2 (AGND)` to Audio GND, and `J16.3 (L)` to `L-IN`. Disconnect any test jumper from `GPIO10` since `GPIO10` is the LCD `SCL` line.
 
-Trong `idf.py menuconfig` → **Loa ESP32-C3**, đổi **Nguồn phát khi test PCB** thành **Thẻ SD** để tự phát nhạc từ thẻ. Tắt **Test PCB: màn hình và tự phát âm thanh** để dùng núm RS25 và cảm biến pin trên bo đầy đủ. Sau khi đổi cấu hình, build và nạp lại.
+In `idf.py menuconfig` → **Loa ESP32-C3**, you can switch the PCB test audio source or disable PCB test mode to restore full RS25 switch and battery sensing behavior.
 
-## Test tự phát nhạc từ thẻ SD trên mạch rời
+## Standalone SD Card Auto-Play Test
 
-Bật `LOA_SD_TEST` cho mạch ESP32-C3 + HW-125 + PCM5102A + PAM8403. Chép một bài MP3 từ thư mục `../nhac_the_sd` vào thư mục gốc của thẻ FAT32 rồi cắm thẻ. Sau khi nạp và bật nguồn, firmware tự phát bài đã lưu nếu còn trên thẻ, hoặc bài đầu theo tên, ở mức âm lượng 60%. Hết bài sẽ tự chuyển bài và quay vòng. Nếu chưa gắn được thẻ hoặc chưa có bài, firmware sẽ thử lại.
+Enable `LOA_SD_TEST` for a minimal ESP32-C3 + HW-125 + PCM5102A + PAM8403 setup:
+- Copy MP3 files to the root directory of a FAT32 MicroSD card. On boot, firmware auto-plays at 60% volume and loops through tracks.
+- To skip to the next track, briefly touch `GPIO10` (`IO10`, internal pull-up) to `GND` and release. Remove this jumper before using the LCD firmware since `GPIO10` is `SCL`.
+- Keep PCM5102A `XMT` at `3.3 V` and `SCK` at `GND`. `GPIO18/19` are used for I2S, so prefer the USB-UART bridge for flashing.
 
-Để chuyển bài, chạm dây từ GPIO10 (IO10) vào GND rồi nhấc ra. GPIO10 có kéo lên nội bộ. Giữ dây ở GND chỉ chuyển một bài, và nhấc dây ra trước lần chạm tiếp theo. Tháo dây này trước khi dùng lại firmware cho màn hình, vì GPIO10 là chân SCL của LCD.
+## Build & Flash
 
-Giữ `XMT` của PCM5102A ở mức 3,3 V và `SCK` của PCM5102A ở GND. GPIO18/19 dùng cho I2S, nên ưu tiên cổng USB–UART để nạp. Nếu bo chỉ có USB native và mất cổng sau khi chạy, giữ BOOT rồi bấm RESET để vào chế độ nạp. Bản test ghi log gắn thẻ, tên bài và tần số mẫu đã giải mã trước khi GPIO21 chuyển từ UART sang I2S.
-
-Để dùng lại bo đầy đủ, mở `idf.py menuconfig` → **Loa ESP32-C3** và tắt **Test tự phát nhạc từ thẻ SD**, sau đó build và nạp lại.
-
-## Nạp
 ```bash
-. ~/esp/esp-idf/export.sh
-cd ~/VXL/Final_project/firmware
+source ~/esp/esp-idf/export.sh
+cd firmware
+bash test/run.sh
 idf.py build
-idf.py -p /dev/ttyUSB0 flash monitor     # thoát monitor: Ctrl+]
+idf.py -p /dev/ttyUSB0 flash monitor   # Press Ctrl+] to exit monitor
 ```
-Không nạp được thì giữ BOOT, bấm RESET, thả BOOT rồi chạy lại.
-Khi GPIO21 chuyển từ UART TX sang I2S, monitor mất chữ hoặc ra ký tự lạ. Trên bản bo đầy đủ, xem log ở `http://<địa chỉ loa>/api/log`.
 
-## Kết nối Wi-Fi trên PCB
-1. Khi bật máy mà chưa có Wi-Fi, loa phát Wi-Fi `LOA-xxxx` và hiện mã QR cài đặt trong 2 phút (kèm tên Wi-Fi, mật khẩu và `http://192.168.4.1`). Bấm nút Play để bỏ qua ngay nếu chỉ nghe Thẻ nhớ/Bluetooth; nếu xoay núm sang Radio mà chưa có Wi-Fi, màn hình QR vẫn hiển thị để kết nối.
-2. Quét mã QR trên điện thoại để vào Wi-Fi `LOA-xxxx` (hoặc nối thủ công), mở `http://192.168.4.1`, kéo xuống mục Wi-Fi, nhập mạng nhà (2,4 GHz).
-3. Loa tự lưu tối đa 8 mạng Wi-Fi đã kết nối thành công vào bộ nhớ (NVS) và tự động quét chọn lại ở những lần bật sau. Khi đã vào mạng, màn hình hiện địa chỉ mới (ví dụ `http://192.168.1.105`) và Wi-Fi `LOA-xxxx` tắt sau 30 giây.
+If flashing fails to connect, hold `BOOT`, press `RESET`, release `BOOT`, and retry.
+Once `GPIO21` switches from UART TX to I2S, serial monitor output stops; on the full PCB build, runtime logs are available at `http://<speaker-ip>/api/log`.
 
-Web không có mật khẩu: ai chung Wi-Fi đều điều khiển được loa.
+## Wi-Fi Provisioning
 
-## Cập nhật phần mềm qua Wi-Fi (OTA)
-- Lần đầu đổi sang bảng phân vùng OTA kép (`ota_0` / `ota_1`), cần nạp qua UART một lần (`idf.py -p /dev/ttyUSB0 flash`) để cập nhật bảng phân vùng và bootloader hỗ trợ rollback.
-- Từ các lần sau, mở trang web của loa (`http://<địa chỉ loa>`), kéo xuống mục **Cập nhật phần mềm (OTA)** và chọn file `build/loa.bin`. Trên màn hình loa sẽ hiện yêu cầu xác nhận trong 30 giây: nhấn nút **NEXT** trên loa để đồng ý nạp hoặc **PREV** để huỷ (hết 30 giây sẽ tự huỷ).
-- Bản cũ luôn được giữ ở phân vùng còn lại làm bản backup: nếu bản mới bị treo hoặc khởi động lỗi trước khi tự xác nhận sau 15 giây, bootloader sẽ tự động quay về bản cũ. Có thể bấm **Khôi phục bản backup** trên web để quay lại bản trước đó bất kỳ lúc nào.
+1. On boot without saved Wi-Fi credentials, the speaker starts an Access Point `LOA-xxxx` and displays a setup QR code for 2 minutes (with SSID, password, and `http://192.168.4.1`). Press **PLAY** to skip if only using SD/Bluetooth.
+2. Connect using the Flutter app (or scan the QR code) to configure your 2.4 GHz Wi-Fi network.
+3. Up to 8 successful Wi-Fi networks are saved in NVS and automatically scanned/reconnected on subsequent boots. Once online, the LCD displays the assigned IP address and turns off the AP after 30 seconds.
 
-| Núm | Play | Next / Prev |
+## Over-the-Air (OTA) Firmware Updates
+
+- Flash once via UART (`idf.py -p /dev/ttyUSB0 flash`) to write the dual-OTA partition table (`ota_0` / `ota_1`) and rollback-capable bootloader.
+- For subsequent updates, open `http://<speaker-ip>` in a browser and upload `build/loa.bin`. The speaker prompts for confirmation for 30 seconds: press **NEXT** on the speaker to approve or **PREV** to cancel.
+- The previous firmware remains in the backup slot. If the new firmware crashes before auto-confirming (15 seconds), the bootloader automatically rolls back, or you can trigger rollback from the OTA web page.
+
+## Controls & Media Specs
+
+| Mode | Play | Next / Prev |
 |---|---|---|
-| Thẻ nhớ | phát / tạm dừng | bài sau / trước |
-| Radio | nghe / dừng | kênh sau / trước |
-| Bluetooth | điều khiển trên điện thoại | |
+| **SD Card** | Play / Pause | Next / Previous track |
+| **Radio** | Play / Stop | Next / Previous station |
+| **Bluetooth** | Controlled on paired phone | — |
 
-- Thẻ SD định dạng FAT32, nhạc để ở thư mục gốc: **MP3, AAC, WAV**. FLAC không đủ RAM.
-- Radio: MP3/AAC (Icecast), `.m3u`, `.pls`, HLS `.m3u8`. Sửa danh sách kênh trên web.
-- Núm quyết định chế độ (nó chuyển mạch âm thanh thật), nên web không đổi chế độ được.
-- Pin tính theo dải `3,4 V` (0%) – `4,1 V` (100%); cảnh báo pin yếu ở các mốc `20%`, `10%`, `5%`. Pin ≤ `3,4 V` trong 20 giây thì dừng phát; sạc lên trên `3,56 V` (>10%) thì phát lại được.
+- **SD Card**: FAT32, audio files in the root directory (**MP3, AAC, WAV**).
+- **Radio**: MP3/AAC (Icecast), `.m3u`, `.pls`, HLS `.m3u8`.
+- **Battery**: `3.4 V` (0%) – `4.1 V` (100%); low-battery warnings at `20%`, `10%`, and `5%`. Stops playback if `<= 3.4 V` for 20 seconds and resumes above `3.56 V` (>10%). Hold **PREV** for 3 seconds while charging (`100%`) to enter **Charging Mode**.
 
-## Chỉnh theo mạch thật
-- Phần trăm pin lệch: đo pin bằng đồng hồ rồi sửa `VBAT_RATIO_X1000` trong `main/board.h`.
-- Thẻ SD hay lỗi: giảm `SD_FREQ_KHZ` trong `main/board.h`.
-- Màn hình ngược màu hoặc ngược chiều: lệnh `0x21` và `0x36` trong `main/lcd.c`.
+## Hardware Calibration
 
-## Kiểm thử không cần mạch
-- `test/run.sh`: logic và ảnh màn hình (`test/out/lcd.png`).
-- `test/qemu.sh`: chạy firmware trong máy ảo, xem web ở `http://localhost:8090` (không có màn hình LCD và tiếng). Đôi khi máy ảo đứng do lỗi của QEMU: thoát rồi chạy lại.
-- `test/qemu_test.py <thư mục nhạc mẫu> build_qemu/q.log`: kiểm thử tự động khi máy ảo đang chạy.
+- Battery reading offset: measure with a multimeter and adjust `VBAT_RATIO_X1000` in `main/board.h`.
+- SD card read errors: lower `SD_FREQ_KHZ` in `main/board.h`.

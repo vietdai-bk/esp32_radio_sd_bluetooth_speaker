@@ -1,42 +1,42 @@
-# ESP32-C3 Audio & Internet Radio App (Flutter)
+# Hydros Speaker — Flutter Companion App
 
-Ứng dụng di động viết bằng **Flutter** dành cho đồ án **"Máy nghe nhạc và Radio Internet dùng ESP32-C3"**.
+Mobile companion application built with **Flutter** to control the **ESP32-C3 Smart Audio & Internet Radio Speaker**.
 
-## Tính năng chính
-1. **Pop-up điều khiển khi tắt màn hình (Lock-screen Media Pop-up):**
-   - Tích hợp `audio_service` (`SpeakerMediaHandler`) + `AudioServiceActivity` trong `AndroidManifest.xml` và `UIBackgroundModes: audio` trên iOS để hiển thị thẻ điều khiển (Trước / Phát-Dừng / Sau / Dừng) ngay trên màn hình khóa điện thoại khi loa ESP32-C3 đang phát.
-   - Có màn hình **"Xem thử Pop-up màn hình khóa"** ngay trong ứng dụng để kiểm tra trực quan.
-2. **Chuyển chế độ phát (Loại trừ nhau):**
-   - Chuyển nhanh giữa **Thẻ SD**, **Radio Internet** và **Bluetooth** (điều khiển Relay DPDT GPIO7 cho module thu A2DP ngoài).
-3. **Chọn bài / Chọn đài & Tăng giảm âm lượng:**
-   - Duyệt, tìm kiếm, phát hoặc xóa tệp MP3/WAV trên thẻ MicroSD FAT32.
-   - Thanh trượt âm lượng + nút `- / + / Tắt tiếng` đồng bộ với MAX98357A.
-4. **Tải nhạc từ điện thoại lên loa ESP32-C3:**
-   - Chọn tệp `.mp3` / `.wav`, tự động bỏ dấu tiếng Việt & chuẩn hóa tên tệp FAT32 để hiển thị chuẩn trên màn hình ST7789 240×240.
-   - Tự động tạm dừng phát nhạc từ thẻ SD khi đang upload, truyền theo từng gói 4 KB.
-5. **Thêm kênh Radio Internet:**
-   - Danh sách các đài HTTP MP3 sẵn có (Jazz FM, VOV1, VOV3, Lofi...) và hộp thoại thêm kênh mới có cảnh báo nếu dùng `HTTPS` hoặc `AAC/HLS`.
-6. **Tìm nhạc trực tiếp từ YouTube & Tải lên loa:**
-   - Tìm kiếm trực tiếp trên YouTube qua `youtube_explode_dart` (không cần API key), theo dõi 3 bước tải xuống → đóng gói MP3 → ghi lên thẻ SD ESP32-C3.
-   - *Lưu ý triển khai thực tế:* Nếu muốn chuyển đổi container WebM/M4A của YouTube sang MP3 128 kbps ngay trên điện thoại trước khi gửi tới `libhelix` của ESP32-C3, có thể gắn thêm `ffmpeg_kit_flutter_audio` tại `YoutubeService.fetchAudioStream`.
-7. **Quét QR kết nối WiFi & Bluetooth:**
-   - Hỗ trợ mã QR WiFi chuẩn (`WIFI:T:WPA;S:...;P:...;;`), QR Bluetooth (`BT:NAME=...;MAC=...;PIN=...`) và QR tổng hợp `ESP32AUDIO:...`.
-   - Có sẵn trình tạo mã QR chia sẻ thông tin kết nối của loa.
+## Key Features
+1. **Lock-Screen Media Pop-up**:
+   - Integrates `audio_service` (`SpeakerMediaHandler`) + `AudioServiceActivity` in `AndroidManifest.xml` to show media controls (Previous / Play-Pause / Next / Stop) on the lock screen and notification shade while the speaker is playing.
+2. **Audio Source Switching**:
+   - Switch between **SD Card** and **Internet Radio** directly from the app (while physical RS25 rotary switch changes continue to take precedence).
+3. **SD Card Library & Playback Control**:
+   - Browse, search, play, or delete `MP3`, `AAC`, and `WAV` files on the FAT32 MicroSD card.
+   - Synchronized volume slider and playback progress bar.
+4. **Upload Audio from Phone**:
+   - Pick `.mp3`, `.aac`, or `.wav` files from the phone, normalize filenames for FAT32 / LCD display, and upload directly to the speaker's SD card.
+5. **Internet Radio & Live Preview**:
+   - Includes **30 preset radio stations** across 5 genres (*Vietnam, Chill & Lo-Fi, Jazz & Classical, Pop/Rock/Dance, International*).
+   - Preview any preset station directly on the phone via Android `MediaPlayer` (`esp32_audio_app/radio_preview`) before adding it to the speaker, or add custom HTTP/HTTPS stream URLs.
+6. **YouTube Search & Upload to SD**:
+   - Live search suggestions, audio extraction, and direct upload from YouTube to the speaker's SD card.
+7. **QR Code & Wi-Fi Provisioning**:
+   - Scan Wi-Fi / speaker connection QR codes (`WIFI:...`, `ESP32AUDIO:...`) and configure/switch the speaker's Wi-Fi network.
 
-## Giao tiếp HTTP API với Firmware ESP32-C3
-| Endpoint | Phương thức | Mô tả |
+## ESP32-C3 HTTP API Endpoints
+| Endpoint | Method | Description |
 |---|---|---|
-| `/status` | `GET` | Polling ~1s lấy nguồn phát, trạng thái, âm lượng, WiFi RSSI, Heap trống |
-| `/cmd` | `POST` | Gửi lệnh JSON (`set_source`, `play`, `pause`, `next`, `prev`, `play_track`, `play_radio`, `set_volume`, `mute`) |
-| `/tracks` | `GET` / `DELETE` | Liệt kê hoặc xóa tệp `.mp3`/`.wav` trên thẻ SD |
-| `/upload?name=...` | `POST` | Ghi luồng dữ liệu từng gói 4 KB vào thẻ MicroSD |
-| `/radio`, `/radio/add` | `GET` / `POST` / `DELETE` | Quản lý danh sách đài Radio HTTP MP3 |
-| `/wifi/config` | `POST` | Gửi SSID và mật khẩu WiFi mới cho ESP32-C3 |
+| `/api/status` | `GET` | Poll speaker state (mode, track/station, volume, battery, Wi-Fi IP/RSSI) |
+| `/api/cmd` | `POST` | Send playback/mode commands (`toggle`, `next`, `prev`, `file`, `station`, `volume`, `mode`) |
+| `/api/files` | `GET` | List audio files on the MicroSD card |
+| `/api/upload?name=...` | `POST` | Upload audio file to the MicroSD card |
+| `/api/delete` | `POST` | Delete an audio file from the MicroSD card |
+| `/api/stations` | `GET` / `POST` | Fetch or save the speaker's radio station list |
+| `/api/wifi`, `/api/wifi_scan` | `GET` / `POST` | Scan, configure, switch, or delete saved Wi-Fi networks |
 
-## Chạy dự án trên máy có Flutter SDK
+## Running & Building
+
 ```bash
-cd esp32_audio_app
+cd app/esp32_audio_app
 flutter pub get
+flutter analyze --no-pub
+flutter test --no-pub
 flutter run
 ```
-> Mặc định ứng dụng khởi động ở **Chế độ Demo** (đầy đủ dữ liệu mẫu để kiểm thử toàn bộ UI). Vào tab **Kết nối** để tắt Demo và nhập IP của mạch ESP32-C3 thật.

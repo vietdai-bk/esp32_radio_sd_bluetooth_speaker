@@ -1,99 +1,99 @@
-# Hydros Speaker — Loa thông minh ESP32-C3 & App điều khiển Flutter
+# Hydros Speaker — ESP32-C3 Smart Audio Player & Flutter Controller App
 
-Hệ thống loa đa năng sử dụng vi điều khiển **ESP32-C3** (ESP-IDF v5.5) kết hợp ứng dụng **Flutter** trên Android để phát nhạc từ thẻ nhớ SD, nghe Radio Internet, phát qua Bluetooth, tải nhạc YouTube trực tiếp lên thẻ SD và cập nhật phần mềm qua Wi-Fi (OTA).
+A multi-source smart speaker powered by **ESP32-C3** (ESP-IDF v5.5) with a **Flutter** Android companion app for SD card music playback, Internet Radio, Bluetooth audio, direct YouTube-to-SD downloading, and Wi-Fi OTA firmware updates.
 
 ---
 
-## Cấu trúc dự án
+## Project Structure
 
 ```text
 source_code/
-├── firmware/               # Firmware ESP32-C3 (ESP-IDF v5.5)
-│   ├── main/               # Mã nguồn chính (audio, radio, UI LCD, web OTA, NVS, ADC pin)
-│   ├── test/               # Unit test logic & UI chạy trên host
-│   └── partitions.csv      # Bảng phân vùng OTA kép (ota_0 / ota_1)
+├── firmware/               # ESP32-C3 Firmware (ESP-IDF v5.5)
+│   ├── main/               # Core firmware (audio, radio, ST7789 LCD UI, OTA web, NVS, battery ADC)
+│   ├── test/               # Host-side logic & UI unit tests
+│   └── partitions.csv      # Dual-OTA partition table (ota_0 / ota_1)
 └── app/
-    └── esp32_audio_app/    # Ứng dụng Flutter điều khiển loa (Android)
-        ├── lib/            # Giao diện, state, API ESP32, YouTube downloader & Radio
-        └── android/        # Mã nguồn Android (MethodChannel EJS & nghe thử Radio)
+    └── esp32_audio_app/    # Flutter Companion App (Android)
+        ├── lib/            # UI screens, state management, ESP32 API, YouTube downloader & Radio
+        └── android/        # Android native bridges (EJS solver & live Radio preview)
 ```
 
 ---
 
-## Tính năng chính
+## Key Features
 
 ### 1. Firmware (ESP32-C3)
-- **3 chế độ phát**: Thẻ nhớ SD (`MP3`, `AAC`, `WAV`), Radio Internet (`MP3`/`AAC`/`HLS .m3u8`), Bluetooth (qua module MH-M28).
-- **Màn hình LCD ST7789 (240×240)**: hiển thị tên bài/kênh, tiến trình, trạng thái mạng, mức pin và mã QR cấu hình Wi-Fi.
-- **Quản lý pin & Chế độ sạc**:
-  - Đo điện áp pin qua ADC với lọc trung bình cắt ngọn (64 mẫu) và hysteresis chống nhảy số.
-  - Từ `99%` trở xuống hiển thị `%` pin; khi cắm sạc (`100%`) hiển thị biểu tượng tia sét.
-  - **Chế độ sạc pin**: khi đang cắm sạc, nhấn giữ nút **PREV** trong **3 giây** để tạm dừng phát nhạc, tắt tiếng DAC và hiển thị màn hình sạc trên LCD (nhấn **PLAY**, giữ **PREV** 3 giây hoặc rút sạc để thoát).
-- **Web Server OTA**: truy cập `http://<ip-loa>` trên trình duyệt để cập nhật firmware (`.bin`) qua OTA kép (`ota_0`/`ota_1`), yêu cầu bấm **NEXT** trên loa để xác nhận (hoặc **PREV** để hủy) và hỗ trợ khôi phục bản dự phòng (rollback).
+- **3 Audio Sources**: MicroSD Card (`MP3`, `AAC`, `WAV`), Internet Radio (`MP3`/`AAC`/`HLS .m3u8`), and Bluetooth (via MH-M28 module).
+- **ST7789 LCD Display (240×240)**: Shows current track/station, playback progress, Wi-Fi signal, battery status, and Wi-Fi setup QR code.
+- **Battery Monitoring & Charging Mode**:
+  - Reads battery voltage via ADC with a 64-sample trimmed mean filter and hysteresis to prevent fluctuating percentages.
+  - Displays battery percentage for `<= 99%` and a charging lightning icon at `100%`.
+  - **Charging Mode**: While charging, hold **PREV** for **3 seconds** to pause audio, mute the DAC, and show a dedicated charging screen on the LCD (press **PLAY**, hold **PREV** for 3s, or unplug the charger to exit).
+- **OTA-Only Web Server**: Open `http://<speaker-ip>` in a browser to upload firmware (`.bin`) to the dual-OTA partition (`ota_0`/`ota_1`), with on-device button confirmation (**NEXT** to approve, **PREV** to cancel) and automatic/manual rollback protection.
 
-### 2. App Flutter (`Hydros Speaker`)
-- **Kết nối & cài đặt Wi-Fi**: quét mã QR của loa hoặc nhập IP để kết nối; hỗ trợ quét/đổi Wi-Fi cho loa.
-- **Điều khiển phát nhạc**: chuyển đổi giữa Thẻ SD và Radio ngay trên app, phát/tạm dừng, chuyển bài/kênh, chỉnh âm lượng và quản lý file nhạc trên thẻ SD.
-- **Kho 30 kênh Radio gợi ý**: chia theo 5 nhóm thể loại (*Việt Nam, Chill & Lo-Fi, Jazz & Cổ điển, Pop/Rock/Dance, Quốc tế*), cho phép **nghe thử trực tiếp trên điện thoại** trước khi bấm **Thêm** lên loa.
-- **Tìm & tải nhạc YouTube lên thẻ SD**: hỗ trợ gợi ý từ khóa tìm kiếm, trích xuất âm thanh và tải thẳng lên thẻ nhớ của loa.
+### 2. Flutter Companion App (`Hydros Speaker`)
+- **Quick Connection & Wi-Fi Setup**: Scan the speaker's QR code or enter its IP; scan and switch the speaker's Wi-Fi network from the app.
+- **Playback Control**: Switch between SD Card and Radio modes from the app, play/pause, skip tracks/stations, adjust volume, and manage files on the SD card.
+- **30 Preset Radio Stations**: Categorized into 5 genres (*Vietnam, Chill & Lo-Fi, Jazz & Classical, Pop/Rock/Dance, International*) with **live preview directly on the phone** before adding stations to the speaker.
+- **YouTube to SD Card**: Search YouTube with live autocomplete suggestions, extract audio, and upload directly to the speaker's MicroSD card.
 
 ---
 
-## Điều khiển nút cứng trên loa
+## Hardware Controls
 
-| Nút / Thao tác | Chức năng |
+| Button / Control | Action |
 |---|---|
-| **Núm xoay (RS25)** | Chọn nguồn phát: Thẻ SD / Radio / Bluetooth |
-| **PLAY** (nhấn nhanh) | Phát / Tạm dừng (hoặc bỏ qua màn hình QR Wi-Fi lúc khởi động / thoát Chế độ sạc) |
-| **PLAY** (giữ 3 giây) | Bật AP phát Wi-Fi và hiện mã QR cài đặt lại Wi-Fi |
-| **NEXT** | Bài / kênh tiếp theo · Xác nhận nạp OTA khi có yêu cầu |
-| **PREV** (nhấn nhanh) | Bài / kênh trước đó · Hủy nạp OTA khi có yêu cầu |
-| **PREV** (giữ 3 giây khi đang sạc) | Bật / tắt **Chế độ sạc pin** trên màn hình loa |
+| **Rotary Knob (RS25)** | Select audio source: SD Card / Radio / Bluetooth |
+| **PLAY** (short press) | Play / Pause (also skips startup Wi-Fi QR screen or exits Charging Mode) |
+| **PLAY** (hold 3s) | Start Wi-Fi AP and display QR code for Wi-Fi reconfiguration |
+| **NEXT** | Next track / station · Approve pending OTA update |
+| **PREV** (short press) | Previous track / station · Cancel pending OTA update |
+| **PREV** (hold 3s while charging) | Toggle **Charging Mode** on the speaker LCD |
 
 ---
 
-## Hướng dẫn Build & Nạp Firmware
+## Build & Flash Firmware
 
-Yêu cầu đã cài đặt **ESP-IDF v5.5**.
+Requires **ESP-IDF v5.5**.
 
 ```bash
-# 1. Chạy unit test trên host
+# 1. Run host unit tests
 cd firmware
 bash test/run.sh
 
-# 2. Kích hoạt môi trường ESP-IDF và build
+# 2. Export ESP-IDF environment and build
 source ~/esp/esp-idf/export.sh
 idf.py build
 
-# 3. Nạp qua USB (bắt buộc ở lần đầu để nạp bảng phân vùng OTA kép)
+# 3. Flash via USB (required once to write the dual-OTA partition table)
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-> Sau khi đã nạp bảng phân vùng OTA một lần, các bản cập nhật sau có thể nạp trực tiếp file `firmware/build/loa.bin` qua giao diện web `http://<ip-loa>`.
+> After the dual-OTA partition table is flashed once, subsequent updates can be uploaded directly using `firmware/build/loa.bin` via `http://<speaker-ip>`.
 
 ---
 
-## Hướng dẫn Build & Cài đặt App Flutter
+## Build & Install Flutter App
 
-Yêu cầu **Flutter SDK (>= 3.3)** và **Android SDK**.
+Requires **Flutter SDK (>= 3.3)** and **Android SDK**.
 
 ```bash
 cd app/esp32_audio_app
 
-# Cài dependencies
+# Install dependencies
 flutter pub get
 
-# Kiểm tra phân tích tĩnh và chạy test
+# Run static analysis and tests
 flutter analyze --no-pub
 flutter test --no-pub
 
-# Build file APK release
+# Build release APK
 flutter build apk --release
 ```
 
-File APK sau khi build nằm tại: `app/esp32_audio_app/build/app/outputs/flutter-apk/app-release.apk`.
+The release APK is generated at `app/esp32_audio_app/build/app/outputs/flutter-apk/app-release.apk`.
 
-Cài đặt lên điện thoại Android đang bật USB Debugging:
+Install onto a connected Android device with USB Debugging enabled:
 
 ```bash
 adb install -r --no-streaming build/app/outputs/flutter-apk/app-release.apk
