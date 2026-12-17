@@ -4,13 +4,15 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import gradio as gr
+import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-app = FastAPI(title="Hydros Speaker YouTube Audio API", version="1.0.0")
+api = FastAPI(title="Hydros Speaker YouTube Audio API", version="1.0.0")
 
-app.add_middleware(
+api.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["GET"],
@@ -29,17 +31,12 @@ def _ensure_cookies_file() -> str | None:
     return str(COOKIES_PATH)
 
 
-@app.get("/")
-def root():
-    return {"status": "ok", "service": "Hydros Speaker YouTube Audio API"}
-
-
-@app.get("/health")
+@api.get("/health")
 def health():
     return {"ok": True}
 
 
-@app.get("/audio")
+@api.get("/audio")
 def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
     video_id = v.strip()
     if not VIDEO_ID_RE.match(video_id):
@@ -118,3 +115,16 @@ def download_audio(v: str = Query(..., description="11-char YouTube video ID")):
                 "Cache-Control": "no-store",
             },
         )
+
+
+with gr.Blocks(title="Hydros Speaker YouTube Audio API") as demo:
+    gr.Markdown(
+        "# Hydros Speaker — YouTube Audio API\n"
+        "Use `GET /audio?v=<YOUTUBE_VIDEO_ID>` to extract ADTS `.aac` audio."
+    )
+
+app = gr.mount_gradio_app(api, demo, path="/")
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "7860"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
