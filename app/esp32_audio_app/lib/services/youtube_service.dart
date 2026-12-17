@@ -247,8 +247,41 @@ class YoutubeService {
     required void Function() checkCancelled,
   }) async {
     final normalized = _normalizeServerBaseUrl(baseUrl);
+    final isHuggingFaceSpace = normalized.contains('.hf.space');
 
-    // 1. Trigger Gradio 5 API call
+    if (!isHuggingFaceSpace) {
+      final uri = Uri.parse('$normalized/audio').replace(
+        queryParameters: {'v': videoId},
+      );
+      final req = http.Request('GET', uri);
+      final res = await _client.send(req).timeout(const Duration(seconds: 95));
+      if (res.statusCode != 200) {
+        final errBody = await res.stream.bytesToString();
+        throw StateError(
+          'Server YouTube lỗi HTTP ${res.statusCode}: ${errBody.length > 180 ? errBody.substring(0, 180) : errBody}',
+        );
+      }
+
+      final total = res.contentLength ?? 0;
+      final out = BytesBuilder(copy: false);
+      await for (final chunk
+          in res.stream.timeout(const Duration(seconds: 45))) {
+        checkCancelled();
+        out.add(chunk);
+        if (total > 0) {
+          onProgress(0.10 + (out.length / total).clamp(0.0, 1.0) * 0.88);
+        }
+      }
+      final result = out.takeBytes();
+      if (result.length < 1024 ||
+          result[0] != 0xFF ||
+          (result[1] & 0xF6) != 0xF0) {
+        throw StateError('Server trả về file không đúng định dạng AAC.');
+      }
+      return result;
+    }
+
+    // 1. Trigger Gradio 5 API call (Hugging Face Spaces)
     final callResp = await _client
         .post(
           Uri.parse('$normalized/gradio_api/call/download_audio'),

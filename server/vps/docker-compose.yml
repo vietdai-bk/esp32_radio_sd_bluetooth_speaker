@@ -1,0 +1,16 @@
+services:
+  bgutil-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    restart: unless-stopped
+
+  hydros-yt-api:
+    build: .
+    ports:
+      - "8000:8000"
+    depends_on:
+      - bgutil-provider
+    environment:
+      - BGUTIL_BASE_URL=http://bgutil-provider:4416
+      # Optional: paste Netscape cookies.txt content if your VPS IP still gets bot-checked
+      - YT_COOKIES=${YT_COOKIES:-}
+    restart: unless-stopped

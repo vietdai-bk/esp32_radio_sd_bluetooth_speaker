@@ -36,6 +36,8 @@ def download_audio_file(video_id: str) -> tuple[str | None, str]:
             "yt-dlp",
             "--no-playlist",
             "--no-warnings",
+            "--js-runtimes",
+            "node",
             "-f",
             "bestaudio[ext=m4a]/bestaudio/best",
             "-o",
