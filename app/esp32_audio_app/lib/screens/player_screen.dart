@@ -56,62 +56,70 @@ class PlayerScreen extends StatelessWidget {
 
         if (isWide) {
           return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (alertMessage != null) ...[
-                  _AlertStrip(
-                    message: alertMessage.text,
-                    isWarning: alertMessage.isWarning,
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 48).clamp(0, double.infinity),
+              ),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      flex: 5,
-                      child: HiFiSpeakerVisual(
-                        source: s.source,
-                        isPlaying: s.status.isActive,
-                        volume: s.volume,
-                        isMuted: s.isMuted,
-                        size: 210,
-                        height: 276,
-                        statusBadge: statusBadge,
-                        metaBadge: metaBadge,
+                    if (alertMessage != null) ...[
+                      _AlertStrip(
+                        message: alertMessage.text,
+                        isWarning: alertMessage.isWarning,
                       ),
-                    ),
-                    const SizedBox(width: 36),
-                    Expanded(
-                      flex: 6,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          HardwareSegmentedControl<AudioSourceMode>(
-                            items: AudioSourceMode.values,
-                            selected: s.source,
-                            labelBuilder: (m) => m.label,
-                            iconBuilder: _modeIcon,
-                            onChanged: (m) =>
-                                _onModeTap(context, controller, m),
+                      const SizedBox(height: 16),
+                    ],
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: HiFiSpeakerVisual(
+                            source: s.source,
+                            isPlaying: s.status.isActive,
+                            volume: s.volume,
+                            isMuted: s.isMuted,
+                            size: 224,
+                            height: 292,
+                            statusBadge: statusBadge,
+                            metaBadge: metaBadge,
                           ),
-                          const SizedBox(height: 22),
-                          _TrackHeaderAndProgress(controller: controller),
-                          const SizedBox(height: 22),
-                          _TransportControls(
-                            controller: controller,
-                            centered: false,
+                        ),
+                        const SizedBox(width: 40),
+                        Expanded(
+                          flex: 6,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              HardwareSegmentedControl<AudioSourceMode>(
+                                items: AudioSourceMode.values,
+                                selected: s.source,
+                                labelBuilder: (m) => m.label,
+                                iconBuilder: _modeIcon,
+                                onChanged: (m) =>
+                                    _onModeTap(context, controller, m),
+                              ),
+                              const SizedBox(height: 22),
+                              _TrackHeaderAndProgress(controller: controller),
+                              const SizedBox(height: 22),
+                              _TransportControls(
+                                controller: controller,
+                                centered: false,
+                              ),
+                              const SizedBox(height: 20),
+                              _CompactVolumeBar(controller: controller),
+                            ],
                           ),
-                          const SizedBox(height: 20),
-                          _CompactVolumeBar(controller: controller),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           );
         }

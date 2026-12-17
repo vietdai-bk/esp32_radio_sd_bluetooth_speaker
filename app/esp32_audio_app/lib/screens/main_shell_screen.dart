@@ -93,174 +93,318 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bgCanvas,
-      body: Column(
-        children: [
-          Container(
-            color: AppColors.bgCanvas,
-            child: SafeArea(
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 960),
-                  child: SizedBox(
-                    height: 56,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.asset(
-                              'assets/app_logo.png',
-                              width: 28,
-                              height: 28,
-                              fit: BoxFit.cover,
+      body: isDesktop
+          ? Row(
+              children: [
+                _DesktopSidebar(
+                  items: _navItems,
+                  selectedIndex: _selectedTab,
+                  onSelect: _goToTab,
+                  statusColor: statusColor,
+                  statusLabel: statusLabel,
+                  batteryPct: s.batteryPct,
+                  batteryLabel: batteryLabel,
+                  showBattery: s.deviceReachable || s.isDemoMode,
+                ),
+                const VerticalDivider(width: 1, color: AppColors.hairline),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1160),
+                          child: const UploadProgressBanner(),
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1160),
+                            child: IndexedStack(
+                              index: _selectedTab,
+                              children: pages,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          const Text(
-                            'Hydros Speaker',
-                            style: AppType.brandWordmark,
+                        ),
+                      ),
+                      if (_selectedTab != 0)
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1160),
+                            child: MiniPlayerBar(
+                              onTapExpand: () => _goToTab(0),
+                            ),
                           ),
-                          if (isDesktop) ...[
-                            const SizedBox(width: 32),
-                            Expanded(
-                              child: Row(
-                                children: List.generate(_navItems.length, (i) {
-                                  final active = i == _selectedTab;
-                                  return Padding(
-                                    padding: const EdgeInsets.only(right: 22),
-                                    child: InkWell(
-                                      onTap: () => _goToTab(i),
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 8,
-                                          horizontal: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          border: Border(
-                                            bottom: BorderSide(
-                                              color: active
-                                                  ? AppColors.accent
-                                                  : Colors.transparent,
-                                              width: 2,
-                                            ),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          _navItems[i].label,
-                                          style: (active
-                                                  ? AppType.bodyStrong
-                                                  : AppType.body)
-                                              .copyWith(
-                                            color: active
-                                                ? AppColors.inkPrimary
-                                                : AppColors.inkMuted,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                Container(
+                  color: AppColors.bgCanvas,
+                  child: SafeArea(
+                    bottom: false,
+                    child: SizedBox(
+                      height: 56,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.asset(
+                                'assets/app_logo.png',
+                                width: 28,
+                                height: 28,
+                                fit: BoxFit.cover,
                               ),
                             ),
-                          ] else
+                            const SizedBox(width: 10),
+                            const Text(
+                              'Hydros Speaker',
+                              style: AppType.brandWordmark,
+                            ),
                             const Spacer(),
-                          InkWell(
-                            onTap: () => _goToTab(4),
-                            borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.bgSurface,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: AppColors.hairline),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: statusColor,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 110),
-                                    child: Text(
-                                      statusLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppType.smallStrong,
-                                    ),
-                                  ),
-                                  if (s.deviceReachable || s.isDemoMode) ...[
-                                    const SizedBox(width: 5),
-                                    if (s.batteryPct >= 100)
-                                      const Icon(
-                                        Icons.bolt_rounded,
-                                        size: 16,
-                                        color: AppColors.semanticOk,
-                                      )
-                                    else
-                                      Text(
-                                        '· $batteryLabel',
-                                        style: AppType.tabular(AppType.small),
+                            InkWell(
+                              onTap: () => _goToTab(4),
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.bgSurface,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: AppColors.hairline),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color: statusColor,
+                                        shape: BoxShape.circle,
                                       ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 110),
+                                      child: Text(
+                                        statusLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppType.smallStrong,
+                                      ),
+                                    ),
+                                    if (s.deviceReachable || s.isDemoMode) ...[
+                                      const SizedBox(width: 5),
+                                      if (s.batteryPct >= 100)
+                                        const Icon(
+                                          Icons.bolt_rounded,
+                                          size: 16,
+                                          color: AppColors.semanticOk,
+                                        )
+                                      else
+                                        Text(
+                                          '· $batteryLabel',
+                                          style:
+                                              AppType.tabular(AppType.small),
+                                        ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+                const Divider(height: 1, color: AppColors.hairline),
+                const UploadProgressBanner(),
+                Expanded(
+                  child: IndexedStack(
+                    index: _selectedTab,
+                    children: pages,
+                  ),
+                ),
+                if (_selectedTab != 0)
+                  MiniPlayerBar(
+                    onTapExpand: () => _goToTab(0),
+                  ),
+                _MobileBottomBar(
+                  items: _navItems,
+                  selectedIndex: _selectedTab,
+                  onSelect: _goToTab,
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _DesktopSidebar extends StatelessWidget {
+  const _DesktopSidebar({
+    required this.items,
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.statusColor,
+    required this.statusLabel,
+    required this.batteryPct,
+    required this.batteryLabel,
+    required this.showBattery,
+  });
+
+  final List<_NavItemData> items;
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final Color statusColor;
+  final String statusLabel;
+  final int batteryPct;
+  final String batteryLabel;
+  final bool showBattery;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 224,
+      color: AppColors.bgSurface,
+      padding: const EdgeInsets.fromLTRB(14, 20, 14, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/app_logo.png',
+                    width: 32,
+                    height: 32,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Hydros Speaker',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.brandWordmark,
+                  ),
+                ),
+              ],
             ),
           ),
-          const Divider(height: 1, color: AppColors.hairline),
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
-              child: const UploadProgressBanner(),
-            ),
-          ),
+          const SizedBox(height: 24),
           Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: IndexedStack(
-                  index: _selectedTab,
-                  children: pages,
-                ),
+            child: Column(
+              children: List.generate(items.length, (i) {
+                final item = items[i];
+                final active = i == selectedIndex;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Material(
+                    color:
+                        active ? AppColors.accentSoft : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      onTap: () => onSelect(i),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              item.icon,
+                              size: 20,
+                              color: active
+                                  ? AppColors.accentInk
+                                  : AppColors.inkMuted,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                item.label,
+                                style: (active
+                                        ? AppType.bodyStrong
+                                        : AppType.body)
+                                    .copyWith(
+                                  color: active
+                                      ? AppColors.accentInk
+                                      : AppColors.inkPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+          InkWell(
+            onTap: () => onSelect(4),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.bgWell,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.hairline),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: statusColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      statusLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.smallStrong,
+                    ),
+                  ),
+                  if (showBattery) ...[
+                    const SizedBox(width: 4),
+                    if (batteryPct >= 100)
+                      const Icon(
+                        Icons.bolt_rounded,
+                        size: 16,
+                        color: AppColors.semanticOk,
+                      )
+                    else
+                      Text(
+                        batteryLabel,
+                        style: AppType.tabular(AppType.small),
+                      ),
+                  ],
+                ],
               ),
             ),
           ),
-          if (_selectedTab != 0)
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: MiniPlayerBar(
-                  onTapExpand: () => _goToTab(0),
-                ),
-              ),
-            ),
-          if (!isDesktop)
-            _MobileBottomBar(
-              items: _navItems,
-              selectedIndex: _selectedTab,
-              onSelect: _goToTab,
-            ),
         ],
       ),
     );

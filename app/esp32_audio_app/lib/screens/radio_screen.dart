@@ -156,6 +156,372 @@ class _RadioScreenState extends State<RadioScreen> {
     }
   }
 
+  List<Widget> _buildSpeakerSection(
+    BuildContext context,
+    SpeakerController controller,
+    SpeakerState s,
+    bool atLimit,
+  ) {
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Expanded(
+            child: Text('Radio trên loa', style: AppType.heading),
+          ),
+          IconButton(
+            tooltip: 'Tải lại',
+            onPressed: controller.refreshRadiosFromEsp,
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.bgWell,
+              foregroundColor: AppColors.inkPrimary,
+              fixedSize: const Size(40, 40),
+            ),
+            icon: const Icon(Icons.refresh_rounded, size: 19),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: atLimit ? null : () => _showAddStationSheet(context),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Thêm kênh'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '${controller.stations.length}/${SpeakerController.maxStations} kênh',
+        style: AppType.tabular(AppType.small),
+      ),
+      if (s.source == AudioSourceMode.bluetooth) ...[
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.bgWell,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Text(
+            'Đang ở Bluetooth — xoay núm để nghe Radio.',
+            style: AppType.small,
+          ),
+        ),
+      ],
+      const SizedBox(height: 14),
+      if (controller.stations.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: Center(
+            child: Text(
+              'Chưa có kênh radio nào trên loa.',
+              style: AppType.body.copyWith(color: AppColors.inkMuted),
+            ),
+          ),
+        )
+      else
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.bgSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.hairline),
+          ),
+          child: Column(
+            children: List.generate(controller.stations.length, (index) {
+              final station = controller.stations[index];
+              final isPlayingThis = s.source == AudioSourceMode.radio &&
+                  s.trackIndex - 1 == index;
+              return Column(
+                children: [
+                  if (index > 0)
+                    const Divider(height: 1, color: AppColors.hairline),
+                  Material(
+                    color: isPlayingThis
+                        ? AppColors.accentSoft
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.vertical(
+                      top: index == 0 ? const Radius.circular(15) : Radius.zero,
+                      bottom: index == controller.stations.length - 1
+                          ? const Radius.circular(15)
+                          : Radius.zero,
+                    ),
+                    child: InkWell(
+                      onTap: () => _selectStation(context, controller, index),
+                      borderRadius: BorderRadius.vertical(
+                        top:
+                            index == 0 ? const Radius.circular(15) : Radius.zero,
+                        bottom: index == controller.stations.length - 1
+                            ? const Radius.circular(15)
+                            : Radius.zero,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isPlayingThis
+                                  ? Icons.graphic_eq_rounded
+                                  : Icons.radio_rounded,
+                              size: 20,
+                              color: isPlayingThis
+                                  ? AppColors.accentInk
+                                  : AppColors.inkMuted,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    station.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppType.bodyStrong.copyWith(
+                                      color: isPlayingThis
+                                          ? AppColors.accentInk
+                                          : AppColors.inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    station.url,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppType.small,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Xóa',
+                              onPressed: () => _confirmDeleteStation(
+                                context,
+                                controller,
+                                index,
+                                station,
+                              ),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: AppColors.inkMuted,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _buildPresetSection(
+    SpeakerController controller,
+    bool atLimit,
+    Set<String> savedUrls,
+    List<PresetRadioStation> filteredPresets,
+  ) {
+    return [
+      Row(
+        children: [
+          const Expanded(
+            child: Text('Kho kênh gợi ý', style: AppType.heading),
+          ),
+          if (_previewUrl != null)
+            TextButton.icon(
+              onPressed: () async {
+                await _stopPreviewSilently();
+                if (mounted) setState(() => _previewUrl = null);
+              },
+              icon: const Icon(Icons.stop_circle_outlined, size: 17),
+              label: const Text('Dừng nghe thử'),
+            ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      const Text(
+        'Nghe thử trực tiếp rồi thêm lên loa.',
+        style: AppType.small,
+      ),
+      const SizedBox(height: 12),
+      SizedBox(
+        height: 36,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: kRadioPresetCategories.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final cat = kRadioPresetCategories[i];
+            final selected = cat == _selectedCategory;
+            return ChoiceChip(
+              label: Text(cat),
+              selected: selected,
+              onSelected: (_) => setState(() => _selectedCategory = cat),
+              selectedColor: AppColors.accentSoft,
+              backgroundColor: AppColors.bgSurface,
+              side: BorderSide(
+                color: selected ? AppColors.accent : AppColors.hairline,
+              ),
+              labelStyle: AppType.small.copyWith(
+                color: selected ? AppColors.accentInk : AppColors.inkPrimary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+              showCheckmark: false,
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: 12),
+      Container(
+        decoration: BoxDecoration(
+          color: AppColors.bgSurface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.hairline),
+        ),
+        child: Column(
+          children: List.generate(filteredPresets.length, (index) {
+            final preset = filteredPresets[index];
+            final isPreviewing = _previewUrl == preset.url;
+            final isBuffering = _loadingPreviewUrl == preset.url;
+            final alreadyAdded = savedUrls.contains(preset.url);
+            final isAdding = _addingUrl == preset.url;
+
+            return Column(
+              children: [
+                if (index > 0)
+                  const Divider(height: 1, color: AppColors.hairline),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: isPreviewing ? 'Dừng nghe thử' : 'Nghe thử',
+                        onPressed:
+                            isBuffering ? null : () => _togglePreview(preset),
+                        style: IconButton.styleFrom(
+                          backgroundColor: isPreviewing
+                              ? AppColors.accentSoft
+                              : AppColors.bgWell,
+                          foregroundColor: isPreviewing
+                              ? AppColors.accentInk
+                              : AppColors.inkPrimary,
+                          fixedSize: const Size(38, 38),
+                        ),
+                        icon: isBuffering
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                isPreviewing
+                                    ? Icons.stop_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 20,
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              preset.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.bodyStrong.copyWith(
+                                color: isPreviewing
+                                    ? AppColors.accentInk
+                                    : AppColors.inkPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isPreviewing
+                                  ? 'Đang phát thử...'
+                                  : preset.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.small.copyWith(
+                                color: isPreviewing
+                                    ? AppColors.accentInk
+                                    : AppColors.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (alreadyAdded)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgWell,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Đã có',
+                            style: AppType.small.copyWith(
+                              color: AppColors.semanticOk,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      else
+                        FilledButton.tonalIcon(
+                          onPressed: (atLimit || isAdding)
+                              ? null
+                              : () => _addPresetToSpeaker(controller, preset),
+                          icon: isAdding
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Thêm'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 6,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }),
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<SpeakerController>();
@@ -168,362 +534,49 @@ class _RadioScreenState extends State<RadioScreen> {
             .where((p) => p.category == _selectedCategory)
             .toList();
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const Expanded(
-              child: Text('Radio trên loa', style: AppType.heading),
-            ),
-            IconButton(
-              tooltip: 'Tải lại',
-              onPressed: controller.refreshRadiosFromEsp,
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.bgWell,
-                foregroundColor: AppColors.inkPrimary,
-                fixedSize: const Size(40, 40),
-              ),
-              icon: const Icon(Icons.refresh_rounded, size: 19),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: atLimit ? null : () => _showAddStationSheet(context),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Thêm kênh'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 40),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${controller.stations.length}/${SpeakerController.maxStations} kênh',
-          style: AppType.tabular(AppType.small),
-        ),
-        if (s.source == AudioSourceMode.bluetooth) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.bgWell,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Text(
-              'Đang ở Bluetooth — xoay núm để nghe Radio.',
-              style: AppType.small,
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
-        if (controller.stations.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32),
-            child: Center(
-              child: Text(
-                'Chưa có kênh radio nào trên loa.',
-                style: AppType.body.copyWith(color: AppColors.inkMuted),
-              ),
-            ),
-          )
-        else
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.bgSurface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.hairline),
-            ),
-            child: Column(
-              children: List.generate(controller.stations.length, (index) {
-                final station = controller.stations[index];
-                final isPlayingThis = s.source == AudioSourceMode.radio &&
-                    s.trackIndex - 1 == index;
-                return Column(
-                  children: [
-                    if (index > 0)
-                      const Divider(height: 1, color: AppColors.hairline),
-                    Material(
-                      color: isPlayingThis
-                          ? AppColors.accentSoft
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.vertical(
-                        top: index == 0
-                            ? const Radius.circular(15)
-                            : Radius.zero,
-                        bottom: index == controller.stations.length - 1
-                            ? const Radius.circular(15)
-                            : Radius.zero,
-                      ),
-                      child: InkWell(
-                        onTap: () =>
-                            _selectStation(context, controller, index),
-                        borderRadius: BorderRadius.vertical(
-                          top: index == 0
-                              ? const Radius.circular(15)
-                              : Radius.zero,
-                          bottom: index == controller.stations.length - 1
-                              ? const Radius.circular(15)
-                              : Radius.zero,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isPlayingThis
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.radio_rounded,
-                                size: 20,
-                                color: isPlayingThis
-                                    ? AppColors.accentInk
-                                    : AppColors.inkMuted,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      station.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppType.bodyStrong.copyWith(
-                                        color: isPlayingThis
-                                            ? AppColors.accentInk
-                                            : AppColors.inkPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      station.url,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppType.small,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Xóa',
-                                onPressed: () => _confirmDeleteStation(
-                                  context,
-                                  controller,
-                                  index,
-                                  station,
-                                ),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: AppColors.inkMuted,
-                                  size: 20,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              }),
-            ),
-          ),
-        const SizedBox(height: 26),
-        Row(
-          children: [
-            const Expanded(
-              child: Text('Kho kênh gợi ý', style: AppType.heading),
-            ),
-            if (_previewUrl != null)
-              TextButton.icon(
-                onPressed: () async {
-                  await _stopPreviewSilently();
-                  if (mounted) setState(() => _previewUrl = null);
-                },
-                icon: const Icon(Icons.stop_circle_outlined, size: 17),
-                label: const Text('Dừng nghe thử'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Nghe thử trực tiếp trên điện thoại rồi thêm lên loa.',
-          style: AppType.small,
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: kRadioPresetCategories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (_, i) {
-              final cat = kRadioPresetCategories[i];
-              final selected = cat == _selectedCategory;
-              return ChoiceChip(
-                label: Text(cat),
-                selected: selected,
-                onSelected: (_) => setState(() => _selectedCategory = cat),
-                selectedColor: AppColors.accentSoft,
-                backgroundColor: AppColors.bgSurface,
-                side: BorderSide(
-                  color: selected ? AppColors.accent : AppColors.hairline,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 820) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 5,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(24, 22, 14, 32),
+                  children: _buildSpeakerSection(context, controller, s, atLimit),
                 ),
-                labelStyle: AppType.small.copyWith(
-                  color: selected ? AppColors.accentInk : AppColors.inkPrimary,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                ),
-                showCheckmark: false,
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.bgSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.hairline),
-          ),
-          child: Column(
-            children: List.generate(filteredPresets.length, (index) {
-              final preset = filteredPresets[index];
-              final isPreviewing = _previewUrl == preset.url;
-              final isBuffering = _loadingPreviewUrl == preset.url;
-              final alreadyAdded = savedUrls.contains(preset.url);
-              final isAdding = _addingUrl == preset.url;
-
-              return Column(
-                children: [
-                  if (index > 0)
-                    const Divider(height: 1, color: AppColors.hairline),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: isPreviewing ? 'Dừng nghe thử' : 'Nghe thử',
-                          onPressed:
-                              isBuffering ? null : () => _togglePreview(preset),
-                          style: IconButton.styleFrom(
-                            backgroundColor: isPreviewing
-                                ? AppColors.accentSoft
-                                : AppColors.bgWell,
-                            foregroundColor: isPreviewing
-                                ? AppColors.accentInk
-                                : AppColors.inkPrimary,
-                            fixedSize: const Size(38, 38),
-                          ),
-                          icon: isBuffering
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  isPreviewing
-                                      ? Icons.stop_rounded
-                                      : Icons.play_arrow_rounded,
-                                  size: 20,
-                                ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                preset.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppType.bodyStrong.copyWith(
-                                  color: isPreviewing
-                                      ? AppColors.accentInk
-                                      : AppColors.inkPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                isPreviewing
-                                    ? 'Đang phát thử trên điện thoại...'
-                                    : preset.subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppType.small.copyWith(
-                                  color: isPreviewing
-                                      ? AppColors.accentInk
-                                      : AppColors.inkMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (alreadyAdded)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.bgWell,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              'Đã có',
-                              style: AppType.small.copyWith(
-                                color: AppColors.semanticOk,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          )
-                        else
-                          FilledButton.tonalIcon(
-                            onPressed: (atLimit || isAdding)
-                                ? null
-                                : () => _addPresetToSpeaker(controller, preset),
-                            icon: isAdding
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.add_rounded, size: 16),
-                            label: const Text('Thêm'),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 34),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 6,
-                              ),
-                              textStyle: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+              ),
+              Expanded(
+                flex: 6,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(14, 22, 24, 32),
+                  children: _buildPresetSection(
+                    controller,
+                    atLimit,
+                    savedUrls,
+                    filteredPresets,
                   ),
-                ],
-              );
-            }),
-          ),
-        ),
-      ],
+                ),
+              ),
+            ],
+          );
+        }
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+          children: [
+            ..._buildSpeakerSection(context, controller, s, atLimit),
+            const SizedBox(height: 26),
+            ..._buildPresetSection(
+              controller,
+              atLimit,
+              savedUrls,
+              filteredPresets,
+            ),
+          ],
+        );
+      },
     );
   }
 }
