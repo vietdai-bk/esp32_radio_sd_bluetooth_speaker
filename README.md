@@ -47,7 +47,7 @@ source_code/
 
 ## Downloads (Prebuilt Release)
 
-Prebuilt Android APK (`HydrosSpeaker-v1.0.0.apk`) and ESP32-C3 OTA firmware (`loa.bin`) are available on the [GitHub Releases](https://github.com/vietdai-bk/esp32_radio_sd_bluetooth_speaker/releases/tag/v1.0.0) page.
+Prebuilt Android APK, Linux/Windows desktop apps, and ESP32-C3 OTA firmware (`loa.bin`) are available on the [GitHub Releases](https://github.com/vietdai-bk/esp32_radio_sd_bluetooth_speaker/releases/latest) page.
 
 ---
 

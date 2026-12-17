@@ -1,7 +1,7 @@
 name: esp32_audio_app
 description: Ứng dụng điều khiển Máy nghe nhạc và Radio Internet dùng ESP32-C3 (SD, Radio, Bluetooth, YouTube Upload, QR WiFi/BT, Lock-screen Pop-up).
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.5+1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
