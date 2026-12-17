@@ -300,6 +300,29 @@ class WifiScanResult {
   }
 }
 
+class OtaSdBackup {
+  const OtaSdBackup({
+    required this.file,
+    required this.version,
+    required this.built,
+    required this.size,
+  });
+
+  final String file;
+  final String version;
+  final String built;
+  final int size;
+
+  factory OtaSdBackup.fromJson(Map<String, dynamic> json) {
+    return OtaSdBackup(
+      file: (json['file'] ?? '').toString(),
+      version: (json['version'] ?? '').toString(),
+      built: (json['built'] ?? '').toString(),
+      size: (json['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class OtaInfo {
   const OtaInfo({
     required this.supported,
@@ -315,6 +338,7 @@ class OtaInfo {
     required this.maxSize,
     required this.confirm,
     required this.confirmLeft,
+    this.sdBackups = const [],
   });
 
   final bool supported;
@@ -330,8 +354,17 @@ class OtaInfo {
   final int maxSize;
   final String confirm;
   final int confirmLeft;
+  final List<OtaSdBackup> sdBackups;
 
   factory OtaInfo.fromJson(Map<String, dynamic> json) {
+    final rawSd = json['sd_backups'];
+    final sdList = rawSd is List
+        ? rawSd
+            .whereType<Map>()
+            .map((e) => OtaSdBackup.fromJson(Map<String, dynamic>.from(e)))
+            .where((e) => e.file.isNotEmpty)
+            .toList()
+        : const <OtaSdBackup>[];
     return OtaInfo(
       supported: json['supported'] == true,
       pending: json['pending'] == true,
@@ -346,6 +379,7 @@ class OtaInfo {
       maxSize: (json['max_size'] as num?)?.toInt() ?? 0,
       confirm: (json['confirm'] ?? 'idle').toString(),
       confirmLeft: (json['confirm_left'] as num?)?.toInt() ?? 0,
+      sdBackups: sdList,
     );
   }
 }

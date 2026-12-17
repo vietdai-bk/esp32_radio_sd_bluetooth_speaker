@@ -446,6 +446,21 @@ static esp_err_t h_ota_info(httpd_req_t *r)
     cJSON_AddStringToObject(j, "backup_version", o.backup_version);
     cJSON_AddStringToObject(j, "backup_built", o.backup_built);
     cJSON_AddNumberToObject(j, "max_size", (double)o.max_size);
+    cJSON *sd_arr = cJSON_AddArrayToObject(j, "sd_backups");
+    ota_sd_backup_t *sd_list = calloc(12, sizeof *sd_list);
+    if (sd_arr && sd_list) {
+        int n = ota_sd_list(sd_list, 12);
+        for (int i = 0; i < n; i++) {
+            cJSON *item = cJSON_CreateObject();
+            if (!item) break;
+            cJSON_AddStringToObject(item, "file", sd_list[i].file);
+            cJSON_AddStringToObject(item, "version", sd_list[i].version);
+            cJSON_AddStringToObject(item, "built", sd_list[i].built);
+            cJSON_AddNumberToObject(item, "size", (double)sd_list[i].size);
+            cJSON_AddItemToArray(sd_arr, item);
+        }
+    }
+    free(sd_list);
     app_status_t *a = malloc(sizeof *a);
     if (a) {
         app_status(a);
@@ -501,6 +516,7 @@ static esp_err_t h_ota_upload(httpd_req_t *r)
         else if (!(locked = app_ota_begin(true))) err = "Chưa xác nhận trên loa (nhấn nút NEXT trên loa)", status = "403 Forbidden";
         else if (!(buf = malloc(4096))) err = "Thiếu bộ nhớ", status = "503 Service Unavailable";
         else {
+            ota_backup_to_sd();
             ui_sync_ota(0, 1500);
             size_t left = r->content_len, done = 0;
             int idle = 0, last_step = 0;
@@ -553,6 +569,14 @@ static esp_err_t h_ota_confirm(httpd_req_t *r)
 static esp_err_t h_ota_rollback(httpd_req_t *r)
 {
     if (!same_site(r)) return fail(r, "400 Bad Request", "Yêu cầu sai");
+    char file[64] = {0};
+    if (r->content_len > 0) {
+        cJSON *j = read_json(r, 256);
+        if (!j) return fail(r, "400 Bad Request", "Yêu cầu sai");
+        const cJSON *f = cJSON_GetObjectItem(j, "file");
+        if (cJSON_IsString(f) && f->valuestring) strlcpy(file, f->valuestring, sizeof file);
+        cJSON_Delete(j);
+    }
     app_status_t *a = malloc(sizeof *a);
     if (!a) return fail(r, "503 Service Unavailable", "Thiếu bộ nhớ");
     app_status(a);
@@ -560,7 +584,7 @@ static esp_err_t h_ota_rollback(httpd_req_t *r)
     free(a);
     if (low) return fail(r, "409 Conflict", "Pin yếu, hãy cắm sạc trước khi khôi phục");
     if (!app_ota_begin(false)) return fail(r, "409 Conflict", "Đang cập nhật OTA");
-    const char *err = ota_prepare_rollback();
+    const char *err = file[0] ? ota_restore_from_sd(file) : ota_prepare_rollback();
     if (err) {
         app_ota_end(OTA_UI_IDLE);
         return fail(r, "409 Conflict", err);

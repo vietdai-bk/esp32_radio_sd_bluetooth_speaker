@@ -18,6 +18,13 @@ typedef struct {
     size_t max_size;
 } ota_info_t;
 
+typedef struct {
+    char file[64];
+    char version[32];
+    char built[32];
+    size_t size;
+} ota_sd_backup_t;
+
 typedef struct ota_writer_s ota_writer_t;
 
 void ota_init(void);
@@ -25,6 +32,9 @@ void ota_poll(int64_t now_ms);
 void ota_info(ota_info_t *out);
 bool ota_confirm(void);
 const char *ota_prepare_rollback(void);
+void ota_backup_to_sd(void);
+int ota_sd_list(ota_sd_backup_t *out, int max_items);
+const char *ota_restore_from_sd(const char *filename);
 void ota_schedule_reboot(int delay_ms);
 
 const char *ota_begin(ota_writer_t **out, size_t total_len);

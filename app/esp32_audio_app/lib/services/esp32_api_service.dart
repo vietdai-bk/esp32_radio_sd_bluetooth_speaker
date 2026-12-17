@@ -480,14 +480,20 @@ class Esp32ApiService {
     _ensureSuccess(response, 'POST /api/ota/confirm');
   }
 
-  Future<void> rollbackOta(String host) async {
+  Future<void> rollbackOta(String host, {String? file}) async {
     final response = await _client
         .post(
           _uri(host, '/api/ota/rollback'),
           headers: _postJsonHeaders,
-          body: '{}',
+          body: file != null && file.isNotEmpty
+              ? jsonEncode({'file': file})
+              : '{}',
         )
-        .timeout(_timeout);
+        .timeout(
+          file != null && file.isNotEmpty
+              ? const Duration(seconds: 30)
+              : _timeout,
+        );
     _ensureSuccess(response, 'POST /api/ota/rollback');
   }
 

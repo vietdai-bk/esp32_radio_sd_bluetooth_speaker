@@ -122,6 +122,75 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
     BuildContext context,
     SpeakerController controller,
   ) async {
+    final ota = controller.state.otaInfo;
+    if (ota != null && ota.sdBackups.isNotEmpty) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.bgSurface,
+          title: const Text('Khôi phục backup', style: AppType.heading),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Chọn phiên bản firmware muốn khôi phục:',
+                    style: AppType.small,
+                  ),
+                  const SizedBox(height: 10),
+                  if (ota.hasBackup)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.memory_rounded),
+                      title: Text(
+                        'Flash (${ota.backupSlot}): v${ota.backupVersion}',
+                        style: AppType.bodyStrong,
+                      ),
+                      subtitle: const Text(
+                        'Chuyển nhanh về khe dự phòng',
+                        style: AppType.small,
+                      ),
+                      onTap: () => Navigator.of(ctx).pop(''),
+                    ),
+                  for (final b in ota.sdBackups)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.sd_card_rounded),
+                      title: Text(
+                        'SD: v${b.version}',
+                        style: AppType.bodyStrong,
+                      ),
+                      subtitle: Text(
+                        '${b.file} (${(b.size / (1024 * 1024)).toStringAsFixed(2)} MB)',
+                        style: AppType.small,
+                      ),
+                      onTap: () => Navigator.of(ctx).pop(b.file),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Hủy'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      final msg = await controller.rollbackOta(
+        file: choice.isEmpty ? null : choice,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -609,7 +678,10 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                         );
                       }),
                     ],
-                    if (ota != null && (ota.pending || ota.hasBackup)) ...[
+                    if (ota != null &&
+                        (ota.pending ||
+                            ota.hasBackup ||
+                            ota.sdBackups.isNotEmpty)) ...[
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -625,7 +697,7 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                               style: AppButtonStyles.tonalSmall,
                               child: const Text('Xác nhận'),
                             ),
-                          if (ota.hasBackup)
+                          if (ota.hasBackup || ota.sdBackups.isNotEmpty)
                             FilledButton(
                               onPressed: otaTask.isActive
                                   ? null

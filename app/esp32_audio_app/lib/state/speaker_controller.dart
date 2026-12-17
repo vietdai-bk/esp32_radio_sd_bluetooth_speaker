@@ -1443,10 +1443,10 @@ class SpeakerController extends ChangeNotifier {
     }
   }
 
-  Future<String> rollbackOta() async {
+  Future<String> rollbackOta({String? file}) async {
     if (_state.isDemoMode) return 'Chế độ Demo';
     try {
-      await _api.rollbackOta(_state.espIp);
+      await _api.rollbackOta(_state.espIp, file: file);
       _otaRebootTimer?.cancel();
       _otaRebootTimer = Timer(const Duration(seconds: 4), () {
         refreshOtaInfo();
