@@ -71,7 +71,9 @@ class SpeakerController extends ChangeNotifier {
   GithubFirmwareUpdate? _githubUpdate;
   GithubFirmwareUpdate? get githubUpdate => _githubUpdate;
 
-  String _youtubeServerUrl = '';
+  static const String defaultYoutubeServerUrl = 'http://103.211.206.246:8000';
+
+  String _youtubeServerUrl = defaultYoutubeServerUrl;
   String get youtubeServerUrl => _youtubeServerUrl;
 
   bool _checkingGithubUpdate = false;
@@ -101,7 +103,10 @@ class SpeakerController extends ChangeNotifier {
       final savedIp = prefs.getString(_prefEspIp);
       final savedDemo = prefs.getBool(_prefDemoMode);
       final savedPopup = prefs.getBool(_prefPopupEnabled);
-      _youtubeServerUrl = (prefs.getString(_prefYoutubeServerUrl) ?? '').trim();
+      final savedYtServer =
+          (prefs.getString(_prefYoutubeServerUrl) ?? '').trim();
+      _youtubeServerUrl =
+          savedYtServer.isNotEmpty ? savedYtServer : defaultYoutubeServerUrl;
 
       _state = _state.copyWith(
         espIp: (savedIp != null && savedIp.trim().isNotEmpty)
@@ -793,7 +798,8 @@ class SpeakerController extends ChangeNotifier {
   }
 
   Future<void> setYoutubeServerUrl(String url) async {
-    _youtubeServerUrl = url.trim();
+    final cleaned = url.trim();
+    _youtubeServerUrl = cleaned.isNotEmpty ? cleaned : defaultYoutubeServerUrl;
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
