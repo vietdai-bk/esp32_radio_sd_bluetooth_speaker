@@ -1,0 +1,52 @@
+menu "Loa ESP32-C3"
+    config LOA_QEMU
+        bool "Bản chạy thử trên QEMU (không dùng cho mạch thật)"
+        default n
+        select ETH_USE_OPENETH
+        help
+            Thay Wi-Fi bằng mạng ảo, thẻ SD bằng phân vùng flash, I2S/LCD/nút nhấn bằng bản giả lập.
+
+    config LOA_SD_TEST
+        bool "Test tự phát nhạc từ thẻ SD (HW-125 + PCM5102A + PAM8403)"
+        depends on !LOA_QEMU
+        default n
+        help
+            Tự phát từ thẻ khi bật nguồn. Bỏ qua LCD, PCF8574, cảm biến pin và Wi-Fi.
+
+    config LOA_PCB_TEST
+        bool "Test PCB: màn hình và tự phát âm thanh"
+        depends on !LOA_QEMU && !LOA_SD_TEST
+        default n
+        help
+            Dùng LCD và HW-171 của PCB, tự phát theo nguồn đã chọn khi bật nguồn.
+            Dùng khi PCM5102A nối thẳng tới PAM8403 qua J16 và chưa lắp núm RS25.
+            Bỏ qua cảm biến pin.
+
+    choice LOA_PCB_TEST_SOURCE
+        prompt "Nguồn phát khi test PCB"
+        depends on LOA_PCB_TEST
+        default LOA_PCB_TEST_SD
+
+        config LOA_PCB_TEST_SD
+            bool "Thẻ SD"
+
+        config LOA_PCB_TEST_RADIO
+            bool "Radio Internet"
+    endchoice
+
+    config LOA_PCB_RADIO_AUDIO_CHECK
+        bool "Phát âm thử từng loa trước khi vào Radio"
+        depends on LOA_PCB_TEST_RADIO
+        default n
+        help
+            Phát âm 400 Hz qua kênh trái rồi kênh phải khi bật nguồn.
+            Wi-Fi và Radio khởi động sau phần kiểm tra.
+
+    config LOA_RS25_UART_CHECK
+        bool "Test tín hiệu RS25 trên UART trước khi khởi tạo âm thanh"
+        depends on !LOA_QEMU && !LOA_SD_TEST && !LOA_PCB_TEST
+        default n
+        help
+            In mức MODE_C và MODE_D trong 45 giây đầu để đối chiếu các nấc của núm.
+            Hết thời gian kiểm tra, bo tiếp tục khởi động bình thường.
+endmenu

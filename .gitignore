@@ -1,0 +1,44 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# Secrets & Keystores
+.env
+*.jks
+*.keystore
+key.properties
+
+# ESP-IDF / Firmware
+firmware/build/
+firmware/build_*/
+firmware/managed_components/
+firmware/sdkconfig.old
+firmware/test/build/
+firmware/**/build/
+*.o
+*.a
+*.elf
+*.map
+*.bin
+
+# Flutter / Dart / Android / iOS
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.packages
+**/build/
+**/.gradle/
+**/local.properties
+**/android/**/GeneratedPluginRegistrant.java
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/*.apk
+**/*.aab
+**/*.ipa

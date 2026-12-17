@@ -1,0 +1,383 @@
+package com.example.esp32_audio_app
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayInputStream
+
+class MainActivity : AudioServiceActivity() {
+    private val logTag = "HydrosEJS"
+    private val channelName = "esp32_audio_app/js_engine"
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val bridgeChunkChars = 131072
+
+    private var webView: WebView? = null
+    private var pageReady = false
+    private var pendingInitJsAfterLoad: Boolean = false
+    private var pendingResult: MethodChannel.Result? = null
+
+    private var libJsData: String = ""
+    private var coreJsData: String = ""
+    private var playerUrlData: String = ""
+    private var playerJsChunks: List<String> = emptyList()
+    private var requestsJsonData: String = "[]"
+    private var previewPlayer: MediaPlayer? = null
+
+    private fun stopPreviewPlayer() {
+        try {
+            previewPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            previewPlayer?.release()
+        } catch (_: Exception) {
+        }
+        previewPlayer = null
+    }
+
+    private inner class EjsBridge {
+        @JavascriptInterface
+        fun getLibJs(): String = libJsData
+
+        @JavascriptInterface
+        fun getCoreJs(): String = coreJsData
+
+        @JavascriptInterface
+        fun getPlayerUrl(): String = playerUrlData
+
+        @JavascriptInterface
+        fun getPlayerJsChunkCount(): Int = playerJsChunks.size
+
+        @JavascriptInterface
+        fun getPlayerJsChunk(index: Int): String = playerJsChunks.getOrElse(index) { "" }
+
+        @JavascriptInterface
+        fun getRequestsJson(): String = requestsJsonData
+
+        @JavascriptInterface
+        fun onInitDone() {
+            mainHandler.post {
+                Log.d(logTag, "initEjs completed")
+                val res = pendingResult
+                pendingResult = null
+                res?.success(true)
+            }
+        }
+
+        @JavascriptInterface
+        fun onSolveResult(json: String) {
+            mainHandler.post {
+                Log.d(logTag, "solveEjs completed (${json.length} chars)")
+                val res = pendingResult
+                pendingResult = null
+                res?.success(json)
+            }
+        }
+
+        @JavascriptInterface
+        fun onError(msg: String) {
+            mainHandler.post {
+                Log.e(logTag, "JS error: $msg")
+                val res = pendingResult
+                pendingResult = null
+                res?.error("EJS_ERROR", msg, null)
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun ensureWebView(): WebView {
+        webView?.let { return it }
+        val wv = WebView(applicationContext)
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = false
+        wv.addJavascriptInterface(EjsBridge(), "EjsBridge")
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): Boolean = true
+
+            @Deprecated("Deprecated in Java")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse {
+                return WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    ByteArrayInputStream(ByteArray(0)),
+                )
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                pageReady = true
+                if (pendingInitJsAfterLoad) {
+                    pendingInitJsAfterLoad = false
+                    runInitScript(wv)
+                }
+            }
+        }
+        webView = wv
+        wv.loadDataWithBaseURL(
+            "https://www.youtube.com/watch?v=yt-dlp-wins",
+            "<!doctype html><html><head></head><body></body></html>",
+            "text/html",
+            "utf-8",
+            null,
+        )
+        return wv
+    }
+
+    private fun runInitScript(wv: WebView) {
+        val script = """
+            (function() {
+              try {
+                window._runSandboxed = function(code, resultObj) {
+                  var g = {
+                    URL: URL,
+                    URLSearchParams: URLSearchParams,
+                    TextEncoder: TextEncoder,
+                    TextDecoder: TextDecoder,
+                    structuredClone: typeof structuredClone === 'function' ? structuredClone : undefined,
+                    console: console,
+                    atob: atob.bind(window),
+                    btoa: btoa.bind(window),
+                    Uint8Array: Uint8Array,
+                    Int32Array: Int32Array,
+                    ArrayBuffer: ArrayBuffer,
+                    DataView: DataView,
+                    Math: Math,
+                    Date: Date,
+                    JSON: JSON,
+                    Object: Object,
+                    Array: Array,
+                    String: String,
+                    Number: Number,
+                    Boolean: Boolean,
+                    RegExp: RegExp,
+                    Error: Error,
+                    TypeError: TypeError,
+                    RangeError: RangeError,
+                    Map: Map,
+                    Set: Set,
+                    WeakMap: WeakMap,
+                    Promise: Promise,
+                    Symbol: Symbol,
+                    Proxy: Proxy,
+                    Reflect: Reflect,
+                    parseInt: parseInt,
+                    parseFloat: parseFloat,
+                    isNaN: isNaN,
+                    isFinite: isFinite,
+                    encodeURIComponent: encodeURIComponent,
+                    decodeURIComponent: decodeURIComponent,
+                    encodeURI: encodeURI,
+                    decodeURI: decodeURI
+                  };
+                  g.globalThis = g;
+                  g.window = g;
+                  g.self = g;
+                  Function(
+                    '_result', 'globalThis', 'window', 'self', 'location', 'document', 'navigator', 'XMLHttpRequest',
+                    'with (globalThis) {\n' + code + '\n}'
+                  ).call(g, resultObj, g, g, g, undefined, undefined, undefined, undefined);
+                  return resultObj;
+                };
+                (0, eval)(EjsBridge.getLibJs());
+                var _mods = (typeof lib !== 'undefined' && lib.lib)
+                  ? lib.lib
+                  : (typeof lib !== 'undefined' ? lib : {});
+                window.require = function(name) {
+                  if (_mods[name]) return _mods[name];
+                  throw new Error('missing ' + name);
+                };
+                Object.assign(globalThis, _mods);
+                var coreCode = EjsBridge.getCoreJs();
+                var patchedCore = coreCode.replace(
+                  'return Function("_result",e)(r),r',
+                  'return window._runSandboxed(e, r)'
+                );
+                if (patchedCore === coreCode) {
+                  throw new Error('core patch target not found');
+                }
+                (0, eval)(patchedCore);
+                window._ejsFn = (typeof jsc === 'function') ? jsc : jsc.default;
+                if (typeof window._ejsFn !== 'function') {
+                  throw new Error('jsc entry point not found');
+                }
+                window._ejsPlayerCache = {};
+                EjsBridge.onInitDone();
+              } catch (e) {
+                EjsBridge.onError(String(e && e.stack ? e.stack : e));
+              }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(script, null)
+    }
+
+    private fun runSolveScript(wv: WebView) {
+        val script = """
+            (function() {
+              try {
+                if (typeof window._ejsFn !== 'function') {
+                  EjsBridge.onError('NOT_INITIALIZED');
+                  return;
+                }
+                var u = EjsBridge.getPlayerUrl();
+                var reqs = JSON.parse(EjsBridge.getRequestsJson());
+                var cnt = EjsBridge.getPlayerJsChunkCount();
+                if (cnt > 0) {
+                  var parts = [];
+                  for (var i = 0; i < cnt; i++) {
+                    parts.push(EjsBridge.getPlayerJsChunk(i));
+                  }
+                  window._ejsPlayerCache[u] = parts.join('');
+                }
+                var pjs = window._ejsPlayerCache && window._ejsPlayerCache[u];
+                if (!pjs) {
+                  EjsBridge.onError('NEED_PLAYER_JS');
+                  return;
+                }
+                var res = window._ejsFn({
+                  type: 'player',
+                  player: pjs,
+                  requests: reqs,
+                  output_preprocessed: false
+                });
+                EjsBridge.onSolveResult(JSON.stringify(res));
+              } catch (e) {
+                EjsBridge.onError(String(e && e.stack ? e.stack : e));
+              }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(script, null)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "initEjs" -> {
+                        if (pendingResult != null) {
+                            result.error("BUSY", "JS engine is busy", null)
+                            return@setMethodCallHandler
+                        }
+                        libJsData = call.argument<String>("libJs") ?: ""
+                        coreJsData = call.argument<String>("coreJs") ?: ""
+                        Log.d(logTag, "initEjs called (lib=${libJsData.length}, core=${coreJsData.length})")
+                        pendingResult = result
+                        val wv = ensureWebView()
+                        if (pageReady) {
+                            runInitScript(wv)
+                        } else {
+                            pendingInitJsAfterLoad = true
+                        }
+                    }
+
+                    "solveEjs" -> {
+                        if (pendingResult != null) {
+                            result.error("BUSY", "JS engine is busy", null)
+                            return@setMethodCallHandler
+                        }
+                        val wv = webView
+                        if (wv == null || !pageReady) {
+                            result.error("NOT_READY", "EJS WebView not initialized", null)
+                            return@setMethodCallHandler
+                        }
+                        playerUrlData = call.argument<String>("playerUrl") ?: ""
+                        val fullPlayerJs = call.argument<String>("playerJs") ?: ""
+                        playerJsChunks = if (fullPlayerJs.isEmpty()) {
+                            emptyList()
+                        } else {
+                            fullPlayerJs.chunked(bridgeChunkChars)
+                        }
+                        requestsJsonData = call.argument<String>("requestsJson") ?: "[]"
+                        Log.d(logTag, "solveEjs called (chunks=${playerJsChunks.size}, url=$playerUrlData)")
+                        pendingResult = result
+                        runSolveScript(wv)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "esp32_audio_app/radio_preview")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "play" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        if (url.isEmpty()) {
+                            result.error("BAD_URL", "URL trống", null)
+                            return@setMethodCallHandler
+                        }
+                        stopPreviewPlayer()
+                        var replied = false
+                        try {
+                            val mp = MediaPlayer().apply {
+                                setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .build()
+                                )
+                                setDataSource(url)
+                                setOnPreparedListener { player ->
+                                    player.start()
+                                    if (!replied) {
+                                        replied = true
+                                        result.success(true)
+                                    }
+                                }
+                                setOnErrorListener { _, what, extra ->
+                                    stopPreviewPlayer()
+                                    if (!replied) {
+                                        replied = true
+                                        result.error("PLAY_ERR", "Không phát được kênh ($what/$extra)", null)
+                                    }
+                                    true
+                                }
+                                prepareAsync()
+                            }
+                            previewPlayer = mp
+                        } catch (e: Exception) {
+                            stopPreviewPlayer()
+                            if (!replied) {
+                                replied = true
+                                result.error("PLAY_ERR", e.message ?: "Lỗi phát thử", null)
+                            }
+                        }
+                    }
+
+                    "stop" -> {
+                        stopPreviewPlayer()
+                        result.success(true)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onDestroy() {
+        stopPreviewPlayer()
+        pendingResult = null
+        webView?.destroy()
+        webView = null
+        super.onDestroy()
+    }
+}

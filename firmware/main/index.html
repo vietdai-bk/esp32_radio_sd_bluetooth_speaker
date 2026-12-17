@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hydros Speaker · OTA Update</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#0b0e14;
+  --bg-glow:rgba(255,178,56,.08);
+  --card:#141923;
+  --card-2:#1a212e;
+  --line:#263042;
+  --fg:#f2f5f9;
+  --dim:#8e9ab0;
+  --acc:#ffb238;
+  --acc-soft:rgba(255,178,56,.14);
+  --ok:#3dd598;
+  --ok-soft:rgba(61,213,152,.14);
+  --bad:#ff6b6b;
+  --bad-soft:rgba(255,107,107,.14);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  background:radial-gradient(900px 420px at 50% -120px,var(--bg-glow),transparent 70%),var(--bg);
+  color:var(--fg);
+  font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:560px;margin:0 auto;padding:24px 16px 48px}
+.topbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:20px;
+}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{
+  width:40px;height:40px;border-radius:12px;
+  background:linear-gradient(135deg,#ffb238,#ff8a00);
+  color:#11161f;display:grid;place-items:center;
+  font-weight:800;font-size:18px;
+  box-shadow:0 6px 20px rgba(255,178,56,.25);
+  flex-shrink:0;
+}
+.brand h1{margin:0;font-size:18px;line-height:1.2;letter-spacing:-.01em}
+.brand p{margin:2px 0 0;font-size:12px;color:var(--dim)}
+.pill{
+  display:inline-flex;align-items:center;gap:7px;
+  padding:6px 11px;border-radius:999px;
+  background:var(--card);border:1px solid var(--line);
+  font-size:12px;color:var(--dim);white-space:nowrap;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dot.off{background:var(--bad)}
+.card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:18px;
+  padding:20px;
+  box-shadow:0 12px 32px rgba(0,0,0,.28);
+}
+.card+.card{margin-top:14px}
+.card-head{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;margin-bottom:14px;
+}
+.card-title{margin:0;font-size:15px;font-weight:700}
+.badge{
+  font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;
+  padding:4px 9px;border-radius:999px;
+  background:var(--acc-soft);color:var(--acc);
+}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}
+.badge.bad{background:var(--bad-soft);color:var(--bad)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:460px){.grid{grid-template-columns:1fr}}
+.stat{
+  background:var(--card-2);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:11px 13px;
+}
+.stat .k{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+.stat .v{margin-top:3px;font-size:14px;font-weight:600;word-break:break-word}
+.stat .s{margin-top:2px;font-size:12px;color:var(--dim)}
+.alert{
+  margin-top:12px;padding:11px 13px;border-radius:12px;
+  font-size:13px;line-height:1.45;
+  border:1px solid transparent;
+}
+.alert.warn{background:var(--acc-soft);border-color:rgba(255,178,56,.35);color:#ffd285}
+.alert.bad{background:var(--bad-soft);border-color:rgba(255,107,107,.35);color:#ffb0b0}
+.drop{
+  border:1.5px dashed #38465e;
+  background:var(--card-2);
+  border-radius:14px;
+  padding:26px 16px;
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .15s,background .15s,transform .15s;
+}
+.drop:hover,.drop.drag{border-color:var(--acc);background:rgba(255,178,56,.06)}
+.drop.disabled{opacity:.5;cursor:not-allowed;pointer-events:none}
+.drop-ico{
+  width:44px;height:44px;margin:0 auto 10px;border-radius:12px;
+  background:var(--acc-soft);color:var(--acc);
+  display:grid;place-items:center;
+}
+.drop strong{display:block;font-size:15px}
+.drop span{display:block;margin-top:4px;font-size:12px;color:var(--dim)}
+.filebox{
+  margin-top:12px;padding:11px 13px;border-radius:12px;
+  background:var(--card-2);border:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.filebox .meta{min-width:0}
+.filebox .fn{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.filebox .fs{font-size:12px;color:var(--dim)}
+.prog-wrap{margin-top:14px}
+.prog-head{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-bottom:6px}
+progress{
+  width:100%;height:8px;appearance:none;border:0;border-radius:999px;
+  background:#222b3b;overflow:hidden;display:block;
+}
+progress::-webkit-progress-bar{background:#222b3b}
+progress::-webkit-progress-value{background:linear-gradient(90deg,#ffb238,#ffd166);border-radius:999px}
+progress::-moz-progress-bar{background:linear-gradient(90deg,#ffb238,#ffd166);border-radius:999px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button{
+  font:inherit;font-size:14px;font-weight:600;
+  color:var(--fg);background:var(--card-2);
+  border:1px solid var(--line);border-radius:12px;
+  min-height:42px;padding:9px 15px;cursor:pointer;
+  transition:transform .12s,border-color .15s,background .15s;
+}
+button:hover:not(:disabled){border-color:#44546f}
+button:active:not(:disabled){transform:scale(.98)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{
+  background:linear-gradient(135deg,#ffb238,#ff9419);
+  border-color:transparent;color:#11161f;font-weight:700;flex:1;
+}
+button.ok{background:var(--ok-soft);border-color:rgba(61,213,152,.35);color:var(--ok)}
+button.danger{background:var(--bad-soft);border-color:rgba(255,107,107,.35);color:#ff9e9e}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hint{margin:12px 0 0;font-size:12px;color:var(--dim);text-align:center}
+#toast{
+  position:fixed;left:16px;right:16px;bottom:16px;
+  max-width:528px;margin:0 auto;
+  background:#f4f7fb;color:#0f141d;font-weight:600;font-size:14px;
+  padding:12px 16px;border-radius:12px;
+  box-shadow:0 10px 30px rgba(0,0,0,.4);
+}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">H</div>
+      <div>
+        <h1>Hydros Speaker</h1>
+        <p>Cập nhật Firmware OTA</p>
+      </div>
+    </div>
+    <div class="pill">
+      <span id="dot" class="dot"></span>
+      <span id="sys">Đang kết nối…</span>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Thông tin phần mềm</h2>
+      <span id="otabdg" class="badge">OTA</span>
+    </div>
+    <div class="grid">
+      <div class="stat">
+        <div class="k">Phiên bản hiện tại</div>
+        <div class="v" id="curver">—</div>
+        <div class="s" id="curmeta">Đang tải…</div>
+      </div>
+      <div class="stat">
+        <div class="k">Bản dự phòng</div>
+        <div class="v" id="bakver">Chưa có</div>
+        <div class="s" id="bakmeta">Giới hạn: —</div>
+      </div>
+    </div>
+    <div id="otawarn" class="alert warn" hidden></div>
+    <div class="actions" id="otaacts" hidden>
+      <button id="otaconfirm" class="ok" hidden>Xác nhận bản mới</button>
+      <button id="otaroll" class="danger" hidden>Khôi phục bản backup</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Nạp Firmware mới (.bin)</h2>
+      <span id="net" class="dim" style="font-size:12px"></span>
+    </div>
+
+    <div id="drop" class="drop" role="button" tabindex="0" aria-label="Chọn file firmware .bin">
+      <div class="drop-ico" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <strong>Chọn hoặc kéo thả file .bin vào đây</strong>
+      <span id="droplim">Firmware build từ ESP-IDF (loa.bin)</span>
+    </div>
+    <input type="file" id="otafile" accept=".bin" hidden>
+
+    <div id="filebox" class="filebox" hidden>
+      <div class="meta">
+        <div class="fn" id="fname"></div>
+        <div class="fs" id="fsize"></div>
+      </div>
+      <button type="button" id="fclear" style="min-height:34px;padding:4px 10px;font-size:12px">Đổi file</button>
+    </div>
+
+    <div id="progwrap" class="prog-wrap" hidden>
+      <div class="prog-head">
+        <span id="otast">Đang chuẩn bị…</span>
+        <span id="otapct">0%</span>
+      </div>
+      <progress id="otabar" max="100" value="0"></progress>
+    </div>
+
+    <div class="actions">
+      <button id="otapick" class="primary">Chọn file .bin &amp; Cập nhật</button>
+    </div>
+    <p class="hint">Khi bắt đầu nạp, nhấn nút <strong>NEXT</strong> trên loa để xác nhận (hoặc <strong>PREV</strong> để huỷ).</p>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const $=i=>document.getElementById(i),H={'X-Loa':'1'};
+let ota={},picked=null,busy=false,tt;
+const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,4200)};
+const fmtSize=b=>b>=1048576?(b/1048576).toFixed(2)+' MB':Math.round(b/1024)+' KB';
+
+async function api(path,body){
+  const r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:H,body:JSON.stringify(body)});
+  if(!r.ok)throw Error(await r.text()||'Lỗi '+r.status);
+  return r;
+}
+const run=f=>async(...a)=>{try{await f(...a)}catch(e){toast(e instanceof TypeError?'Không liên lạc được với loa':e.message)}};
+
+function setProgress(show,label='',pct=0){
+  $('progwrap').hidden=!show;
+  if(show){
+    $('otast').textContent=label;
+    $('otapct').textContent=pct+'%';
+    $('otabar').value=pct;
+  }
+}
+
+function setFile(f){
+  if(!f){picked=null;$('filebox').hidden=true;$('otapick').textContent='Chọn file .bin & Cập nhật';return}
+  if(!/\.bin$/i.test(f.name))return toast('Chỉ nhận file firmware .bin');
+  if(ota.max_size&&f.size>ota.max_size)return toast('File lớn hơn dung lượng phân vùng OTA ('+fmtSize(ota.max_size)+')');
+  picked=f;
+  $('fname').textContent=f.name;
+  $('fsize').textContent=fmtSize(f.size);
+  $('filebox').hidden=false;
+  $('otapick').textContent='Bắt đầu cập nhật OTA';
+}
+
+async function poll(){
+  if(busy)return;
+  try{
+    const st=await(await fetch('/api/status')).json();
+    $('dot').className='dot on';
+    const bat=st.bat<0?'Nguồn ngoài':st.bat>=100?'⚡':'Pin '+st.bat+'%';
+    $('sys').textContent=(st.online?st.ssid:'AP nội bộ')+' · '+bat;
+    $('net').textContent=st.online?'http://'+st.ip:'Chế độ phát Wi-Fi';
+  }catch(e){
+    $('dot').className='dot off';
+    $('sys').textContent='Mất kết nối';
+  }
+}
+
+const loadOta=run(async()=>{
+  ota=await(await api('ota')).json();
+  $('curver').textContent=ota.version||'—';
+  $('curmeta').textContent=ota.supported?`${ota.slot} · ${ota.built}`:'Chưa bật 2 phân vùng OTA';
+  $('bakver').textContent=ota.has_backup?(ota.backup_version||'Có bản backup'):'Chưa có';
+  $('bakmeta').textContent=ota.has_backup
+    ?`${ota.backup_slot} · ${ota.backup_built}`
+    :(ota.max_size?'Tối đa '+fmtSize(ota.max_size):'—');
+  if(ota.max_size)$('droplim').textContent='Dung lượng tối đa: '+fmtSize(ota.max_size);
+
+  const bdg=$('otabdg');
+  if(!ota.supported){bdg.textContent='Không hỗ trợ';bdg.className='badge bad'}
+  else if(ota.pending){bdg.textContent='Chờ xác nhận';bdg.className='badge'}
+  else{bdg.textContent='Sẵn sàng';bdg.className='badge ok'}
+
+  const w=$('otawarn');
+  w.hidden=!ota.rolled_back&&!ota.pending;
+  w.className='alert '+(ota.rolled_back?'bad':'warn');
+  w.textContent=ota.rolled_back
+    ?'Bản cập nhật trước bị lỗi, loa đã tự động khôi phục bản dự phòng.'
+    :ota.pending?'Đang chạy thử bản mới (tự xác nhận sau 15 giây nếu hoạt động ổn định).':'';
+
+  $('otaconfirm').hidden=!ota.pending;
+  $('otaroll').hidden=!ota.has_backup;
+  $('otaacts').hidden=!ota.pending&&!ota.has_backup;
+  const dis=!ota.supported||ota.pending||busy;
+  $('otapick').disabled=dis;
+  $('drop').classList.toggle('disabled',dis);
+});
+
+async function startOta(f){
+  if(!ota.supported)return toast('Firmware chưa bật phân vùng OTA');
+  if(ota.pending)return toast('Hãy xác nhận bản đang chạy trước khi nạp tiếp');
+  busy=true;
+  $('otapick').disabled=true;
+  $('otaroll').disabled=true;
+  $('fclear').disabled=true;
+  $('drop').classList.add('disabled');
+  try{
+    setProgress(true,'Đang gửi yêu cầu OTA…',0);
+    await api('ota/request',{size:f.size});
+    let st='waiting';
+    while(st=='waiting'){
+      const o=await(await api('ota')).json();
+      st=o.confirm||'idle';
+      if(st=='waiting'){
+        const left=o.confirm_left||0;
+        setProgress(true,`Nhấn NEXT trên loa để xác nhận (còn ${left}s)…`,Math.max(0,Math.round((30-left)*100/30)));
+        await new Promise(r=>setTimeout(r,400));
+      }
+    }
+    if(st=='cancelled'){toast('Đã huỷ cập nhật OTA trên loa');return}
+    if(st!='approved'){toast('Hết 30 giây chờ xác nhận trên loa');return}
+
+    setProgress(true,'Đang nạp firmware…',0);
+    await new Promise((ok,no)=>{
+      const x=new XMLHttpRequest();
+      x.open('POST','/api/ota');
+      x.setRequestHeader('X-Loa','1');
+      x.upload.onprogress=e=>{
+        if(!e.lengthComputable)return;
+        const p=Math.round(e.loaded*100/e.total);
+        setProgress(true,`Đang nạp ${fmtSize(e.loaded)} / ${fmtSize(e.total)}`,p);
+      };
+      x.onload=()=>x.status==200?ok():no(Error(x.responseText||'Lỗi '+x.status));
+      x.onerror=()=>no(Error('Mất kết nối khi nạp firmware'));
+      x.send(f);
+    });
+    setProgress(true,'Đã nạp xong, loa đang khởi động lại…',100);
+    toast('Đã nạp xong, loa đang khởi động lại…');
+    setFile(null);
+    setTimeout(()=>{setProgress(false);loadOta();poll()},4500);
+  }finally{
+    busy=false;
+    $('otaroll').disabled=false;
+    $('fclear').disabled=false;
+    if($('otast').textContent.indexOf('khởi động lại')<0)setProgress(false);
+    loadOta();
+  }
+}
+
+$('drop').onclick=()=>{if(!busy&&ota.supported&&!ota.pending)$('otafile').click()};
+$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('drop').click()}};
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
+$('drop').ondragleave=()=>$('drop').classList.remove('drag');
+$('drop').ondrop=e=>{
+  e.preventDefault();$('drop').classList.remove('drag');
+  if(!busy&&ota.supported&&!ota.pending&&e.dataTransfer.files[0])setFile(e.dataTransfer.files[0]);
+};
+$('otafile').onchange=()=>{const f=$('otafile').files[0];$('otafile').value='';if(f)setFile(f)};
+$('fclear').onclick=()=>setFile(null);
+$('otapick').onclick=run(async()=>{
+  if(!picked){$('otafile').click();return}
+  await startOta(picked);
+});
+$('otaconfirm').onclick=run(async()=>{await api('ota/confirm',{});toast('Đã xác nhận bản mới');loadOta()});
+$('otaroll').onclick=run(async()=>{
+  const b=$('otaroll');
+  if(!b.dataset.sure){
+    b.dataset.sure=1;b.textContent='Xác nhận khôi phục?';
+    setTimeout(()=>{delete b.dataset.sure;b.textContent='Khôi phục bản backup'},3000);
+    return;
+  }
+  delete b.dataset.sure;b.textContent='Khôi phục bản backup';
+  await api('ota/rollback',{});
+  toast('Đang khôi phục bản backup và khởi động lại…');
+  setTimeout(()=>{loadOta();poll()},4500);
+});
+
+loadOta();
+poll();
+setInterval(poll,2000);
+</script>
+</body>
+</html>

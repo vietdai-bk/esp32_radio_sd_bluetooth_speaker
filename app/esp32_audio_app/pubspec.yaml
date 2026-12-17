@@ -1,0 +1,32 @@
+name: esp32_audio_app
+description: Ứng dụng điều khiển Máy nghe nhạc và Radio Internet dùng ESP32-C3 (SD, Radio, Bluetooth, YouTube Upload, QR WiFi/BT, Lock-screen Pop-up).
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  provider: ^6.1.2
+  http: ^1.2.2
+  audio_service: ^0.18.15
+  file_picker: ^8.1.2
+  mobile_scanner: ^5.2.3
+  qr_flutter: ^4.1.0
+  shared_preferences: ^2.3.2
+  permission_handler: ^11.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/app_logo.png
+    - assets/ejs/yt.solver.lib.min.js
+    - assets/ejs/yt.solver.core.min.js
