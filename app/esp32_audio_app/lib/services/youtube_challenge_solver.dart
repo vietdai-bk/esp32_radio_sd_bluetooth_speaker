@@ -6,4 +6,6 @@ abstract class YoutubeChallengeSolver {
     required Future<String> Function() loadPlayerJs,
     required List<Map<String, dynamic>> requests,
   });
+
+  Future<Map<String, String>?> getPoToken(String videoId) async => null;
 }

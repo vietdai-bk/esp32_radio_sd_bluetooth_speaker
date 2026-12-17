@@ -119,4 +119,22 @@ class MethodChannelEjsSolver implements YoutubeChallengeSolver {
 
     throw StateError('Không thể giải mã chữ ký phát nhạc YouTube.');
   }
+
+  @override
+  Future<Map<String, String>?> getPoToken(String videoId) async {
+    try {
+      final res = await _channel
+          .invokeMethod<Map<Object?, Object?>>('getPoToken', {
+            'videoId': videoId,
+          })
+          .timeout(const Duration(seconds: 15));
+      if (res == null) return null;
+      final pot = res['pot']?.toString() ?? '';
+      final ua = res['ua']?.toString() ?? '';
+      if (pot.isEmpty) return null;
+      return <String, String>{'pot': pot, 'ua': ua};
+    } catch (_) {
+      return null;
+    }
+  }
 }

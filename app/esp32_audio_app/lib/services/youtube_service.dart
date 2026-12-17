@@ -498,6 +498,19 @@ class YoutubeService {
     checkCancelled();
 
     for (var attempt = 0; attempt < 2; attempt++) {
+      String? poToken;
+      String? poUa;
+      if (attempt == 1) {
+        onProgress(0.06);
+        final poRes = await solver.getPoToken(videoId);
+        poToken = poRes?['pot'];
+        poUa = poRes?['ua'];
+      }
+      final useWebWithPot = poToken != null && poToken.isNotEmpty;
+      final reqUa = useWebWithPot && (poUa?.isNotEmpty ?? false)
+          ? poUa!
+          : (useWebWithPot ? _chromeUa : _tvUa);
+
       // Stage 1: Watch page metadata (STS, visitorData, player jsUrl)
       final http.Response watchResp;
       try {
@@ -537,7 +550,7 @@ class YoutubeService {
       onProgress(0.08);
       checkCancelled();
 
-      // Stage 2: TVHTML5 Innertube player request
+      // Stage 2: TVHTML5 (attempt 0) or WEB + PO Token (attempt 1) Innertube player request
       final http.Response playerResp;
       try {
         playerResp = await _client
@@ -545,17 +558,19 @@ class YoutubeService {
               Uri.parse('https://www.youtube.com/youtubei/v1/player?prettyPrint=false'),
               headers: {
                 'Content-Type': 'application/json',
-                'User-Agent': _tvUa,
-                'X-YouTube-Client-Name': '7',
-                'X-YouTube-Client-Version': _tvClientVersion,
+                'User-Agent': reqUa,
+                'X-YouTube-Client-Name': useWebWithPot ? '1' : '7',
+                'X-YouTube-Client-Version':
+                    useWebWithPot ? '2.20250312.04.00' : _tvClientVersion,
                 if (visitorData.isNotEmpty) 'X-Goog-Visitor-Id': visitorData,
               },
               body: jsonEncode({
                 'videoId': videoId,
                 'context': {
                   'client': {
-                    'clientName': 'TVHTML5',
-                    'clientVersion': _tvClientVersion,
+                    'clientName': useWebWithPot ? 'WEB' : 'TVHTML5',
+                    'clientVersion':
+                        useWebWithPot ? '2.20250312.04.00' : _tvClientVersion,
                     'hl': 'en',
                     if (visitorData.isNotEmpty) 'visitorData': visitorData,
                   },
@@ -563,6 +578,10 @@ class YoutubeService {
                 'playbackContext': {
                   'contentPlaybackContext': {'signatureTimestamp': sts},
                 },
+                if (useWebWithPot)
+                  'serviceIntegrityDimensions': {
+                    'poToken': poToken,
+                  },
                 'contentCheckOk': true,
                 'racyCheckOk': true,
               }),
@@ -663,6 +682,12 @@ class YoutubeService {
             }
             queryParams[sp] = decodedSig;
           }
+          if (useWebWithPot) {
+            queryParams['pot'] = poToken;
+          }
+          finalUri = finalUri.replace(queryParameters: queryParams);
+        } else if (useWebWithPot) {
+          queryParams['pot'] = poToken;
           finalUri = finalUri.replace(queryParameters: queryParams);
         }
 
@@ -688,7 +713,7 @@ class YoutubeService {
                   .get(
                     finalUri,
                     headers: {
-                      'User-Agent': _tvUa,
+                      'User-Agent': reqUa,
                       'Range': 'bytes=$received-$end',
                     },
                   )
@@ -720,7 +745,7 @@ class YoutubeService {
           final http.StreamedResponse mediaResp;
           try {
             final req = http.Request('GET', finalUri);
-            req.headers['User-Agent'] = _tvUa;
+            req.headers['User-Agent'] = reqUa;
             mediaResp =
                 await _client.send(req).timeout(const Duration(seconds: 20));
           } on TimeoutException {

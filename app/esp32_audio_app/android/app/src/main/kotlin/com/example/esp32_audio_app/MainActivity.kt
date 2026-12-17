@@ -23,6 +23,7 @@ class MainActivity : AudioServiceActivity() {
     private val bridgeChunkChars = 131072
 
     private var webView: WebView? = null
+    private var poTokenWebView: WebView? = null
     private var pageReady = false
     private var pendingInitJsAfterLoad: Boolean = false
     private var pendingResult: MethodChannel.Result? = null
@@ -312,6 +313,15 @@ class MainActivity : AudioServiceActivity() {
                         runSolveScript(wv)
                     }
 
+                    "getPoToken" -> {
+                        val videoId = call.argument<String>("videoId") ?: ""
+                        if (videoId.isEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        extractPoTokenFromWebView(videoId, result)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
@@ -368,14 +378,87 @@ class MainActivity : AudioServiceActivity() {
                         result.success(true)
                     }
 
+                    "getPoToken" -> {
+                        val videoId = call.argument<String>("videoId") ?: ""
+                        if (videoId.isEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        extractPoTokenFromWebView(videoId, result)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun extractPoTokenFromWebView(videoId: String, result: MethodChannel.Result) {
+        poTokenWebView?.destroy()
+        poTokenWebView = null
+
+        var done = false
+        lateinit var wv: WebView
+        val timeoutRunnable = Runnable {
+            if (!done) {
+                done = true
+                wv.stopLoading()
+                wv.destroy()
+                if (poTokenWebView === wv) poTokenWebView = null
+                result.success(null)
+            }
+        }
+
+        wv = WebView(applicationContext).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            val ua = settings.userAgentString ?: ""
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val url = request?.url ?: return null
+                    val host = url.host ?: ""
+                    if (!done && host.contains("googlevideo.com") && url.path == "/videoplayback") {
+                        val pot = url.getQueryParameter("pot")
+                        if (!pot.isNullOrEmpty()) {
+                            done = true
+                            mainHandler.removeCallbacks(timeoutRunnable)
+                            Log.d(logTag, "Captured PO Token from WebView (len=${pot.length})")
+                            mainHandler.post {
+                                wv.stopLoading()
+                                wv.destroy()
+                                if (poTokenWebView === wv) poTokenWebView = null
+                                result.success(mapOf("pot" to pot, "ua" to ua))
+                            }
+                        }
+                    }
+                    return null
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (!done) {
+                        view?.evaluateJavascript(
+                            "(function(){try{var v=document.querySelector('video');if(v){v.muted=true;v.play().catch(function(){});}}catch(e){}})();",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+        poTokenWebView = wv
+        mainHandler.postDelayed(timeoutRunnable, 12000)
+        wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
+    }
+
     override fun onDestroy() {
         stopPreviewPlayer()
         pendingResult = null
+        poTokenWebView?.destroy()
+        poTokenWebView = null
         webView?.destroy()
         webView = null
         super.onDestroy()
