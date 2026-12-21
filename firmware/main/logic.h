@@ -18,6 +18,21 @@ int battery_smooth_percent(int mv, int prev_pct, int *min_mv);
 // Ngưỡng cảnh báo pin yếu (0, 20, 10, 5) với độ trễ +3% khi sạc lại.
 int battery_warn_level(int pct, int prev_level);
 
+// Quy đổi âm lượng app (0-100%) sang hệ số Q15 theo đường cong bình phương, có giới hạn trần max_gain_q15.
+int volume_gain_q15(int percent, int max_gain_q15);
+
+typedef struct {
+    int32_t x[2];
+    int32_t y[2];
+} audio_hpf_t;
+
+// Hệ số Q14 của bộ lọc thông cao bậc 1 (cắt siêu trầm không nghe thấy trên loa nhỏ để giảm xung dòng).
+int audio_hpf_alpha_q14(uint32_t sample_rate, uint32_t cutoff_hz);
+// Lọc thông cao stereo 16-bit tại chỗ và trả về biên độ đỉnh lớn nhất trong khối.
+int audio_hpf_apply(int16_t *stereo, size_t frames, int alpha_q14, audio_hpf_t *st);
+// Bộ giới hạn đỉnh (attack tức thì, release mượt): đảm bảo (peak * gain >> 15) <= peak_limit_q15.
+int audio_limiter_step(int desired_gain, int peak, int peak_limit_q15, int *state_gain);
+
 // So sánh tên file không phân biệt hoa thường, số so theo giá trị ("2.mp3" < "10.mp3").
 int name_cmp(const char *a, const char *b);
 

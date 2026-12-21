@@ -10,8 +10,21 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "player";
+#ifndef CONFIG_LOA_MAX_VOLUME_PCT
+#define CONFIG_LOA_MAX_VOLUME_PCT 40
+#endif
+#ifndef CONFIG_LOA_SD_MAX_VOLUME_PCT
+#define CONFIG_LOA_SD_MAX_VOLUME_PCT 38
+#endif
+#ifndef CONFIG_LOA_PEAK_LIMIT_Q15
+#define CONFIG_LOA_PEAK_LIMIT_Q15 2500
+#endif
+#define HPF_CUTOFF_HZ 150
+#define RADIO_MAX_GAIN_Q15 (CONFIG_LOA_MAX_VOLUME_PCT * CONFIG_LOA_MAX_VOLUME_PCT * 32767 / 10000)
+#define SD_MAX_GAIN_Q15    (CONFIG_LOA_SD_MAX_VOLUME_PCT * CONFIG_LOA_SD_MAX_VOLUME_PCT * 32767 / 10000)
 typedef enum { CMD_PLAY, CMD_STOP, CMD_PAUSE, CMD_RESUME } cmd_type_t;
 typedef struct { cmd_type_t type; bool is_url; uint32_t id; char *path; } cmd_t;   // path: player giải phóng
 
@@ -19,7 +32,7 @@ static QueueHandle_t s_q;
 static SemaphoreHandle_t s_mtx;
 static player_status_t s_st;
 static player_end_cb s_cb;
-static volatile int s_gain_target;   // Q15
+static volatile int s_vol_pct;
 static int s_gain;
 
 #define IN_SZ 2048
@@ -48,31 +61,37 @@ static int radio_gain(int volume_gain, int peak, int *recent_peak)
     return volume_gain * target_peak / reference;
 }
 
-// Đổi PCM bất kỳ (16/24/32 bit, 1-2 kênh) sang 16 bit stereo, nhân âm lượng và phát.
-static uint32_t output(const uint8_t *pcm, uint32_t bytes, int bits, int ch, int *radio_peak)
+// Đổi PCM bất kỳ (16/24/32 bit, 1-2 kênh) sang 16 bit stereo, lọc thông cao, giới hạn đỉnh và phát.
+static uint32_t output(const uint8_t *pcm, uint32_t bytes, int bits, int ch, uint32_t sample_rate,
+                       int *radio_peak, audio_hpf_t *hpf, int *lim_gain, int *prev_gain)
 {
     static int16_t buf[BLOCK * 2];
     int bps = bits / 8, fsz = bps * ch;
+    int alpha = audio_hpf_alpha_q14(sample_rate, HPF_CUTOFF_HZ);
     uint32_t total = fsz ? bytes / fsz : 0;
     for (uint32_t left = total; left;) {
         uint32_t n = left < BLOCK ? left : BLOCK;
-        int step = (s_gain_target - s_gain) / 4;   // đổi âm lượng dần để không nghe tiếng lách tách
-        s_gain = step ? s_gain + step : s_gain_target;
-        int peak = 0;
         for (uint32_t i = 0; i < n; i++, pcm += fsz) {
             const uint8_t *l = pcm + bps - 2, *r = ch > 1 ? l + bps : l;   // 16 bit cao
-            int16_t left_sample = (int16_t)(l[0] | l[1] << 8);
-            int16_t right_sample = (int16_t)(r[0] | r[1] << 8);
-            buf[2 * i] = left_sample;
-            buf[2 * i + 1] = right_sample;
-            if (radio_peak) {
-                int l_peak = abs(left_sample), r_peak = abs(right_sample);
-                if (l_peak > peak) peak = l_peak;
-                if (r_peak > peak) peak = r_peak;
-            }
+            buf[2 * i] = (int16_t)(l[0] | l[1] << 8);
+            buf[2 * i + 1] = (int16_t)(r[0] | r[1] << 8);
         }
-        int gain = radio_peak ? radio_gain(s_gain, peak, radio_peak) : s_gain;
-        for (uint32_t i = 0; i < 2 * n; i++) buf[i] = buf[i] * gain >> 15;
+        int peak = audio_hpf_apply(buf, n, alpha, hpf);
+        int target = volume_gain_q15(s_vol_pct, radio_peak ? RADIO_MAX_GAIN_Q15 : SD_MAX_GAIN_Q15);
+        int step = (target - s_gain) / 4;   // đổi âm lượng dần để không nghe tiếng lách tách
+        s_gain = step ? s_gain + step : target;
+        int desired = radio_peak ? radio_gain(s_gain, peak, radio_peak) : s_gain;
+        int gain = audio_limiter_step(desired, peak, CONFIG_LOA_PEAK_LIMIT_Q15, lim_gain);
+        int pg = *prev_gain;
+        int ramp = n < 32 ? (int)n : 32;
+        for (uint32_t i = 0; i < n; i++) {
+            int g = (i < (uint32_t)ramp) ? pg + (gain - pg) * (int)(i + 1) / ramp : gain;
+            int32_t sl = ((int32_t)buf[2 * i] * g) >> 15;
+            int32_t sr = ((int32_t)buf[2 * i + 1] * g) >> 15;
+            buf[2 * i] = sl > 32767 ? 32767 : sl < -32768 ? -32768 : (int16_t)sl;
+            buf[2 * i + 1] = sr > 32767 ? 32767 : sr < -32768 ? -32768 : (int16_t)sr;
+        }
+        *prev_gain = gain;
         audio_out_write(buf, n);
         left -= n;
     }
@@ -123,7 +142,8 @@ static bool play(const cmd_t *c, cmd_t *next, const char **err)
     esp_audio_simple_dec_info_t info = {0};
     const size_t prebuf = c->is_url ? PREBUF_URL : PREBUF_FILE;
     uint32_t len = 0, off = 0, consumed = 0, frames = 0, bad = 0;
-    int radio_peak = 0;
+    int radio_peak = 0, lim_gain = 0, prev_gain = 0;
+    audio_hpf_t hpf = {0};
     bool interrupted = false, buffering = true, flushed = false;
     *err = NULL;
 
@@ -206,7 +226,8 @@ static bool play(const cmd_t *c, cmd_t *next, const char **err)
         info = ni;
         audio_out_start(info.sample_rate);
         if (s_st.state != PL_PLAYING) set_state(PL_PLAYING);
-        frames += output(out.buffer, out.decoded_size, info.bits_per_sample, info.channel, c->is_url ? &radio_peak : NULL);
+        frames += output(out.buffer, out.decoded_size, info.bits_per_sample, info.channel, info.sample_rate,
+                         c->is_url ? &radio_peak : NULL, &hpf, &lim_gain, &prev_gain);
 
         uint32_t ms = (uint64_t)frames * 1000 / info.sample_rate, used = consumed - (len - off);
         xSemaphoreTake(s_mtx, portMAX_DELAY);
@@ -280,7 +301,7 @@ void player_play(uint32_t id, const char *path, bool is_url)
 
 void player_stop(void) { send(CMD_STOP); }
 void player_pause(bool on) { send(on ? CMD_PAUSE : CMD_RESUME); }
-void player_volume(int p) { s_gain_target = p * p * 32767 / 10000; }   // bình phương: nghe đều tay hơn
+void player_volume(int p) { s_vol_pct = p < 0 ? 0 : p > 100 ? 100 : p; }
 
 void player_status(player_status_t *out)
 {

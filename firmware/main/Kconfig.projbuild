@@ -49,4 +49,28 @@ menu "Loa ESP32-C3"
         help
             In mức MODE_C và MODE_D trong 45 giây đầu để đối chiếu các nấc của núm.
             Hết thời gian kiểm tra, bo tiếp tục khởi động bình thường.
+
+    config LOA_MAX_VOLUME_PCT
+        int "Trần âm lượng tối đa (% theo thang gốc DAC)"
+        range 10 100
+        default 40
+        help
+            Giới hạn độ lợi số tối đa gửi ra PCM5102A để khớp với PAM8403 (24 dB)
+            và tránh sụt áp nguồn 5V gây Brownout Reset. 100% trên app tương ứng mức này.
+
+    config LOA_SD_MAX_VOLUME_PCT
+        int "Trần âm lượng tối đa cho thẻ SD (% theo thang gốc DAC)"
+        range 5 100
+        default 38
+        help
+            Nhạc MP3/AAC trên thẻ SD thường thu sát 0 dBFS và đọc SPI cùng lúc với loa,
+            nên đặt trần thấp hơn Radio để tránh sụt áp nguồn 5V. 100% trên app tương ứng mức này khi phát thẻ SD.
+
+    config LOA_PEAK_LIMIT_Q15
+        int "Giới hạn đỉnh ngõ ra DAC (Q15, 0 = tắt)"
+        range 0 32767
+        default 2500
+        help
+            Bộ giới hạn đỉnh động kết hợp lọc thông cao 150 Hz: giữ tiếng hát/nhạc nền to rõ
+            nhưng kìm các đỉnh quá lớn để không gây sụt áp Brownout trên nguồn 5V.
 endmenu

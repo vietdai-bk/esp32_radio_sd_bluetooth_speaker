@@ -198,6 +198,39 @@ int main(void)
     assert(battery_warn_level(10, 20) == 10 && battery_warn_level(12, 10) == 10 && battery_warn_level(13, 10) == 20);
     assert(battery_warn_level(5, 10) == 5 && battery_warn_level(7, 5) == 5 && battery_warn_level(8, 5) == 10);
 
+    assert(volume_gain_q15(-10, 2047) == 0 && volume_gain_q15(0, 2047) == 0);
+    assert(volume_gain_q15(100, 0) == 0 && volume_gain_q15(100, -5) == 0);
+    assert(volume_gain_q15(1, 2047) == 1);
+    assert(volume_gain_q15(50, 2047) == 511);
+    assert(volume_gain_q15(100, 2047) == 2047 && volume_gain_q15(150, 2047) == 2047);
+    assert(volume_gain_q15(100, 50000) == 32767);
+    for (int v = 0; v < 100; v++) assert(volume_gain_q15(v, 2047) <= volume_gain_q15(v + 1, 2047));
+
+    int alpha = audio_hpf_alpha_q14(44100, 150);
+    assert(alpha >= 16030 && alpha <= 16050);
+    assert(audio_hpf_alpha_q14(44100, 0) == 16384 && audio_hpf_alpha_q14(0, 150) == 16384);
+    audio_hpf_t hpf = {0};
+    int16_t dc[2000];
+    for (int i = 0; i < 2000; i++) dc[i] = 20000;
+    audio_hpf_apply(dc, 1000, alpha, &hpf);
+    assert(abs(dc[1998]) < 50 && abs(dc[1999]) < 50);
+    hpf = (audio_hpf_t){0};
+    int16_t hf[64];
+    for (int i = 0; i < 32; i++) hf[2 * i] = hf[2 * i + 1] = (i & 1) ? -20000 : 20000;
+    int hf_peak = audio_hpf_apply(hf, 32, alpha, &hpf);
+    assert(hf_peak > 19000);
+    hpf = (audio_hpf_t){0};
+    for (int i = 0; i < 32; i++) hf[2 * i] = hf[2 * i + 1] = (i & 1) ? -32768 : 32767;
+    assert(audio_hpf_apply(hf, 32, alpha, &hpf) <= 32768);
+
+    int lim = 0;
+    int g_hi = audio_limiter_step(4731, 32767, 2500, &lim);
+    assert(((int64_t)32767 * g_hi >> 15) <= 2500 && g_hi > 0 && g_hi < 4731);
+    int g_rel1 = audio_limiter_step(4731, 8000, 2500, &lim);
+    int g_rel2 = audio_limiter_step(4731, 8000, 2500, &lim);
+    assert(g_rel1 > g_hi && g_rel2 > g_rel1 && g_rel2 <= 4731);
+    assert(audio_limiter_step(0, 8000, 2500, &lim) == 0 && lim == 0);
+
     assert(name_cmp("2.mp3", "10.mp3") < 0 && name_cmp("a.mp3", "B.mp3") < 0 && name_cmp("A.mp3", "a.MP3") == 0);
     assert(name_cmp("bai 02", "bai 2") && name_cmp("bai 2", "bai 10") < 0 && name_cmp("bai 02", "bai 2") * name_cmp("bai 2", "bai 02") < 0 && name_cmp("a", "ab") < 0 && name_cmp("Đi.mp3", "Z.mp3") > 0);
 

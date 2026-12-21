@@ -16,11 +16,38 @@
 #include "freertos/task.h"
 #include "net.h"
 #include "ota.h"
+#include "sdkconfig.h"
 #include "store.h"
 #include "ui.h"
 #include "web.h"
 
 static const char *TAG = "app";
+#ifndef CONFIG_LOA_MAX_VOLUME_PCT
+#define CONFIG_LOA_MAX_VOLUME_PCT 40
+#endif
+#ifndef CONFIG_LOA_SD_MAX_VOLUME_PCT
+#define CONFIG_LOA_SD_MAX_VOLUME_PCT 38
+#endif
+#ifndef CONFIG_LOA_PEAK_LIMIT_Q15
+#define CONFIG_LOA_PEAK_LIMIT_Q15 2500
+#endif
+
+static const char *reset_reason_str(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON:   return "POWERON";
+    case ESP_RST_EXT:       return "EXT";
+    case ESP_RST_SW:        return "SW";
+    case ESP_RST_PANIC:     return "PANIC";
+    case ESP_RST_INT_WDT:   return "INT_WDT";
+    case ESP_RST_TASK_WDT:  return "TASK_WDT";
+    case ESP_RST_WDT:       return "WDT";
+    case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
+    case ESP_RST_BROWNOUT:  return "BROWNOUT";
+    case ESP_RST_SDIO:      return "SDIO";
+    default:                return "OTHER";
+    }
+}
 #if CONFIG_LOA_PCB_TEST_RADIO
 static const char VOLUME_KEY[] = "radio_vol";
 enum { DEFAULT_VOLUME = 85 };
@@ -780,6 +807,8 @@ void app_main(void)
     ESP_LOGI(TAG, "test PCB: LCD và phát nhạc tự động từ thẻ SD");
 #endif
 #endif
+    esp_reset_reason_t rr = esp_reset_reason();
+    ESP_LOGI(TAG, "lý do khởi động: %s (%d)", reset_reason_str(rr), (int)rr);
     store_init();
     ota_init();
     s_q = xQueueCreate(16, sizeof(ev_t));
@@ -806,9 +835,8 @@ void app_main(void)
     board_init();
     player_init(on_player_end);
     player_volume(s.volume);
-#if CONFIG_LOA_PCB_TEST_RADIO
-    ESP_LOGI(TAG, "âm lượng Radio %d%%", s.volume);
-#endif
+    ESP_LOGI(TAG, "âm lượng %d%% (trần DAC Radio %d%%, SD %d%%, limit %d)", s.volume, CONFIG_LOA_MAX_VOLUME_PCT,
+             CONFIG_LOA_SD_MAX_VOLUME_PCT, CONFIG_LOA_PEAK_LIMIT_Q15);
 #if CONFIG_LOA_PCB_RADIO_AUDIO_CHECK
     check_audio_outputs();
 #endif

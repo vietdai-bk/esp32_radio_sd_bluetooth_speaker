@@ -60,6 +60,61 @@ int battery_warn_level(int pct, int prev)
     return 0;
 }
 
+int volume_gain_q15(int percent, int max_gain_q15)
+{
+    if (percent <= 0 || max_gain_q15 <= 0) return 0;
+    if (percent > 100) percent = 100;
+    if (max_gain_q15 > 32767) max_gain_q15 = 32767;
+    int g = (int)((int64_t)percent * percent * max_gain_q15 / 10000);
+    return g > 0 ? g : 1;
+}
+
+int audio_hpf_alpha_q14(uint32_t sample_rate, uint32_t cutoff_hz)
+{
+    if (!sample_rate || !cutoff_hz) return 16384;
+    uint64_t w = (uint64_t)cutoff_hz * 6283ULL / 1000ULL;
+    return (int)((16384ULL * sample_rate) / (sample_rate + w));
+}
+
+int audio_hpf_apply(int16_t *stereo, size_t frames, int alpha_q14, audio_hpf_t *st)
+{
+    int peak = 0;
+    for (size_t i = 0; i < frames; i++) {
+        for (int c = 0; c < 2; c++) {
+            int32_t x = stereo[2 * i + c];
+            int32_t y = (alpha_q14 * (st->y[c] + x - st->x[c])) / 16384;
+            if (y > 32767) y = 32767;
+            else if (y < -32768) y = -32768;
+            st->x[c] = x;
+            st->y[c] = y;
+            stereo[2 * i + c] = (int16_t)y;
+            int a = abs(y);
+            if (a > peak) peak = a;
+        }
+    }
+    return peak;
+}
+
+int audio_limiter_step(int desired_gain, int peak, int peak_limit_q15, int *state_gain)
+{
+    if (desired_gain <= 0) {
+        *state_gain = 0;
+        return 0;
+    }
+    int max_allowed = desired_gain;
+    if (peak_limit_q15 > 0 && peak > 0 && ((int64_t)peak * desired_gain >> 15) > peak_limit_q15) {
+        max_allowed = (int)((int64_t)peak_limit_q15 * 32768 / peak);
+    }
+    if (max_allowed < *state_gain) {
+        *state_gain = max_allowed;
+    } else {
+        int diff = max_allowed - *state_gain;
+        int step = diff / 16;
+        *state_gain += step ? step : (diff > 0 ? 1 : 0);
+    }
+    return *state_gain < max_allowed ? *state_gain : max_allowed;
+}
+
 int name_cmp(const char *a, const char *b)
 {
     const char *a0 = a, *b0 = b;
