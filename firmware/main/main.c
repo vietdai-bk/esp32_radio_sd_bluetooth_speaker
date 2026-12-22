@@ -575,6 +575,12 @@ static void handle(const ev_t *e)
         set_track(e->str, 0, 0);
         play_file(0);
         break;
+    case EV_SEEK:
+        if (!can || s.charge_mode || s.mode != MODE_SD || !s.name[0]) break;
+        s_want_play = true;
+        s_next_at = 0;
+        player_seek(++s_play_id, (uint32_t)(e->value > 0 ? e->value : 0) * 1000U);
+        break;
     case EV_PLAY_STATION:
         if (!can || s.charge_mode || s.mode != MODE_RADIO) break;
         set_error(NULL);

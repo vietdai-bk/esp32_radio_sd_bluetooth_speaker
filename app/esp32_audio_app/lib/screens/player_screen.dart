@@ -240,9 +240,6 @@ class _TrackHeaderAndProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = controller.state;
-    final progressRatio = (s.totalSec > 0)
-        ? (s.elapsedSec / s.totalSec).clamp(0.0, 1.0)
-        : 0.0;
     final isStoppedZero = s.status == PlaybackStatus.stopped && s.elapsedSec == 0;
 
     return Column(
@@ -263,26 +260,91 @@ class _TrackHeaderAndProgress extends StatelessWidget {
         ),
         if (s.source == AudioSourceMode.sd) ...[
           const SizedBox(height: 14),
-          _TrackProgressBar(ratio: progressRatio),
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isStoppedZero
-                    ? '--:--'
-                    : FilenameNormalizer.formatDurationSeconds(s.elapsedSec),
-                style: AppType.tabular(AppType.small),
-              ),
-              Text(
-                s.totalSec > 0
-                    ? FilenameNormalizer.formatDurationSeconds(s.totalSec)
-                    : '--:--',
-                style: AppType.tabular(AppType.small),
-              ),
-            ],
+          _SeekableProgressBar(
+            elapsedSec: s.elapsedSec,
+            totalSec: s.totalSec,
+            isStoppedZero: isStoppedZero,
+            enabled: s.totalSec > 0 && s.currentName.isNotEmpty,
+            onSeek: controller.seekTo,
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _SeekableProgressBar extends StatefulWidget {
+  const _SeekableProgressBar({
+    required this.elapsedSec,
+    required this.totalSec,
+    required this.isStoppedZero,
+    required this.enabled,
+    required this.onSeek,
+  });
+
+  final int elapsedSec;
+  final int totalSec;
+  final bool isStoppedZero;
+  final bool enabled;
+  final ValueChanged<int> onSeek;
+
+  @override
+  State<_SeekableProgressBar> createState() => _SeekableProgressBarState();
+}
+
+class _SeekableProgressBarState extends State<_SeekableProgressBar> {
+  double? _dragSec;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxSec = widget.totalSec > 0 ? widget.totalSec.toDouble() : 1.0;
+    final shownSec = (_dragSec ?? widget.elapsedSec.toDouble()).clamp(0.0, maxSec);
+    final ratio = widget.totalSec > 0 ? (shownSec / maxSec).clamp(0.0, 1.0) : 0.0;
+
+    return Column(
+      children: [
+        if (widget.enabled)
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              activeTrackColor: AppColors.accentBright,
+              inactiveTrackColor: AppColors.bgWell,
+              thumbColor: AppColors.accentBright,
+              overlayColor: AppColors.accentBright.alphaPct(0.18),
+            ),
+            child: Slider(
+              min: 0,
+              max: maxSec,
+              value: shownSec,
+              onChanged: (v) => setState(() => _dragSec = v),
+              onChangeEnd: (v) {
+                setState(() => _dragSec = null);
+                widget.onSeek(v.round());
+              },
+            ),
+          )
+        else
+          _TrackProgressBar(ratio: ratio),
+        const SizedBox(height: 2),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              widget.isStoppedZero && _dragSec == null
+                  ? '--:--'
+                  : FilenameNormalizer.formatDurationSeconds(shownSec.round()),
+              style: AppType.tabular(AppType.small),
+            ),
+            Text(
+              widget.totalSec > 0
+                  ? FilenameNormalizer.formatDurationSeconds(widget.totalSec)
+                  : '--:--',
+              style: AppType.tabular(AppType.small),
+            ),
+          ],
+        ),
       ],
     );
   }

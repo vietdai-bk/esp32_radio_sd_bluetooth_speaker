@@ -87,6 +87,7 @@ class SpeakerController extends ChangeNotifier {
   bool? _lastSdOk;
   String? _lastWifiKey;
   DateTime _lastVolumeDragAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _volumeBeforeMute = 60;
 
   Timer? _pollingTimer;
@@ -464,6 +465,10 @@ class SpeakerController extends ChangeNotifier {
       final effectiveVol = recentlyDraggedVol ? _state.volume : p.volume;
       if (effectiveVol > 0) _volumeBeforeMute = effectiveVol;
 
+      final recentlySeeked =
+          DateTime.now().difference(_lastSeekAt).inMilliseconds < 1500;
+      final effectiveElapsed = recentlySeeked ? _state.elapsedSec : p.elapsed;
+
       final justConnected = !_wasReachable;
       _wasReachable = true;
 
@@ -478,7 +483,7 @@ class SpeakerController extends ChangeNotifier {
         codec: p.codec,
         kbps: p.kbps,
         sampleRate: p.rate,
-        elapsedSec: p.elapsed,
+        elapsedSec: effectiveElapsed,
         totalSec: p.total,
         trackIndex: p.index,
         trackCount: p.count,
@@ -850,6 +855,17 @@ class SpeakerController extends ChangeNotifier {
 
   void stepVolume(int delta) {
     setVolume(_state.volume + delta);
+  }
+
+  void seekTo(int seconds) {
+    if (_state.source != AudioSourceMode.sd || _state.totalSec <= 0) return;
+    final clamped = seconds.clamp(0, _state.totalSec);
+    _lastSeekAt = DateTime.now();
+    _state = _state.copyWith(elapsedSec: clamped);
+    notifyListeners();
+    if (!_state.isDemoMode) {
+      unawaited(_dispatchCmd('seek', clamped));
+    }
   }
 
   void toggleMute() {

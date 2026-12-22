@@ -6,6 +6,7 @@
 
 void source_init(void);
 void source_start(const char *path, bool is_url);
+void source_start_at(const char *path, bool is_url, uint32_t offset);
 void source_stop(void);                  // dừng và chờ task nguồn rảnh
 size_t source_read(uint8_t *buf, size_t max, int timeout_ms);
 size_t source_available(void);

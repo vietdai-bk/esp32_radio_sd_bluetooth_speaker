@@ -180,6 +180,9 @@ static esp_err_t h_cmd(httpd_req_t *r)
         } else if (!strcmp(c, "station") && cJSON_IsNumber(v)) {
             if (a->mode != MODE_RADIO) err = "Hãy xoay núm sang Radio";
             else sent = app_post(EV_PLAY_STATION, v->valueint, NULL);
+        } else if (!strcmp(c, "seek") && cJSON_IsNumber(v)) {
+            if (a->mode != MODE_SD) err = "Chỉ tua được khi phát nhạc từ thẻ nhớ";
+            else sent = app_post(EV_SEEK, v->valueint, NULL);
         } else err = "Lệnh không hợp lệ";
     }
     free(a);

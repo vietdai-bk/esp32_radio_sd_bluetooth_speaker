@@ -27,7 +27,7 @@ static SemaphoreHandle_t s_mtx;
 static volatile bool s_abort, s_finished;
 static const char *volatile s_error;
 static volatile audio_fmt_t s_hint;
-static volatile uint32_t s_size;
+static volatile uint32_t s_size, s_start_offset;
 static bool s_is_url, s_title_new;
 static char s_path[URL_MAX], s_title[128];
 static uint8_t s_chunk[CHUNK];
@@ -71,6 +71,22 @@ static const char *run_file(void)
         lseek(fd, pos, SEEK_SET);
         s_size = st.st_size - pos;
         s_hint = fmt_from_name(s_path);
+        uint32_t req_off = s_start_offset;
+        if (req_off > 0 && s_size > 64) {
+            if (req_off >= s_size) req_off = s_size - 1;
+            if (s_hint == FMT_WAV && req_off + 44 < s_size) {
+                uint8_t whdr[44];
+                if (read(fd, whdr, 44) == 44) {
+                    uint32_t aligned = (req_off / 4) * 4;
+                    push(whdr, 44);
+                    lseek(fd, pos + 44 + aligned, SEEK_SET);
+                } else {
+                    lseek(fd, pos, SEEK_SET);
+                }
+            } else {
+                lseek(fd, pos + req_off, SEEK_SET);
+            }
+        }
         ssize_t n;
         while ((n = read(fd, s_chunk, CHUNK)) > 0 && push(s_chunk, n)) {}
         if (n < 0) err = "Lỗi đọc thẻ SD";
@@ -284,7 +300,7 @@ void source_stop(void)
     xStreamBufferReset(s_sb);
 }
 
-void source_start(const char *path, bool is_url)
+void source_start_at(const char *path, bool is_url, uint32_t offset)
 {
     source_stop();
     strlcpy(s_path, path, sizeof s_path);
@@ -292,11 +308,17 @@ void source_start(const char *path, bool is_url)
     s_error = NULL;
     s_hint = FMT_UNKNOWN;
     s_size = 0;
+    s_start_offset = is_url ? 0 : offset;
     s_title[0] = 0;
     s_title_new = false;
     s_finished = s_abort = false;
     xEventGroupClearBits(s_ev, BIT_IDLE);
     xEventGroupSetBits(s_ev, BIT_RUN);
+}
+
+void source_start(const char *path, bool is_url)
+{
+    source_start_at(path, is_url, 0);
 }
 
 size_t source_read(uint8_t *buf, size_t max, int ms) { return xStreamBufferReceive(s_sb, buf, max, pdMS_TO_TICKS(ms)); }

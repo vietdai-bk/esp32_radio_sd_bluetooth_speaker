@@ -33,7 +33,7 @@ typedef struct {
 
 void app_status(app_status_t *out);
 
-typedef enum { EV_TOGGLE, EV_NEXT, EV_PREV, EV_PLAY_FILE, EV_PLAY_STATION, EV_VOLUME, EV_END, EV_OTA_LOCK, EV_MODE, EV_WIFI_SETUP, EV_CHARGE_MODE, EV_TRACK_MENU } app_ev_t;
+typedef enum { EV_TOGGLE, EV_NEXT, EV_PREV, EV_PLAY_FILE, EV_PLAY_STATION, EV_VOLUME, EV_END, EV_OTA_LOCK, EV_MODE, EV_WIFI_SETUP, EV_CHARGE_MODE, EV_TRACK_MENU, EV_SEEK } app_ev_t;
 // str được chép lại. Trả về false nếu hàng đợi đầy.
 bool app_post(app_ev_t type, int value, const char *str);
 // File này có đang được chọn phát không (để không cho xoá).

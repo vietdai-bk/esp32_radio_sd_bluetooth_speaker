@@ -12,8 +12,16 @@
 #include "freertos/task.h"
 
 static const char *TAG = "player";
-typedef enum { CMD_PLAY, CMD_STOP, CMD_PAUSE, CMD_RESUME } cmd_type_t;
-typedef struct { cmd_type_t type; bool is_url; uint32_t id; char *path; } cmd_t;   // path: player giải phóng
+typedef enum { CMD_PLAY, CMD_STOP, CMD_PAUSE, CMD_RESUME, CMD_SEEK } cmd_type_t;
+typedef struct {
+    cmd_type_t type;
+    bool is_url;
+    uint32_t id;
+    uint32_t seek_ms;
+    uint32_t total_ms;
+    uint32_t byte_off;
+    char *path;
+} cmd_t;   // path: player giải phóng
 
 static QueueHandle_t s_q;
 static SemaphoreHandle_t s_mtx;
@@ -125,13 +133,18 @@ static bool play(const cmd_t *c, cmd_t *next, const char **err)
     uint32_t len = 0, off = 0, consumed = 0, frames = 0, bad = 0;
     int radio_peak = 0;
     bool interrupted = false, buffering = true, flushed = false;
+    uint32_t base_ms = c->seek_ms;
+    uint32_t base_off = c->byte_off;
+    uint32_t preserved_total_ms = c->total_ms;
     *err = NULL;
 
     xSemaphoreTake(s_mtx, portMAX_DELAY);
     s_st = (player_status_t){0};
+    s_st.elapsed_ms = base_ms;
+    s_st.total_ms = preserved_total_ms;
     xSemaphoreGive(s_mtx);
     set_state(PL_CONNECTING);
-    source_start(c->path, c->is_url);
+    source_start_at(c->path, c->is_url, base_off);
 
     for (;;) {
         if (poll_cmd(next, buffering ? PL_BUFFERING : PL_PLAYING, c->is_url)) { interrupted = true; break; }
@@ -167,7 +180,7 @@ static bool play(const cmd_t *c, cmd_t *next, const char **err)
             consumed += len;
         }
         if (!dec) {
-            audio_fmt_t f = fmt_sniff(in, len, source_hint());
+            audio_fmt_t f = base_off > 0 ? source_hint() : fmt_sniff(in, len, source_hint());
             if (f == FMT_UNKNOWN) { *err = "Định dạng không hỗ trợ"; break; }
             out.len = 4608;
             out.buffer = malloc(out.len);
@@ -208,7 +221,8 @@ static bool play(const cmd_t *c, cmd_t *next, const char **err)
         if (s_st.state != PL_PLAYING) set_state(PL_PLAYING);
         frames += output(out.buffer, out.decoded_size, info.bits_per_sample, info.channel, c->is_url ? &radio_peak : NULL);
 
-        uint32_t ms = (uint64_t)frames * 1000 / info.sample_rate, used = consumed - (len - off);
+        uint32_t ms = base_ms + (uint32_t)((uint64_t)frames * 1000 / info.sample_rate);
+        uint32_t used = base_off + (consumed - (len - off));
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_st.elapsed_ms = ms;
         s_st.sample_rate = info.sample_rate;
@@ -228,9 +242,38 @@ static bool play(const cmd_t *c, cmd_t *next, const char **err)
 static void task(void *arg)
 {
     cmd_t c, next;
+    char *last_path = NULL;
+    bool last_is_url = false;
+    uint32_t last_id = 0;
     for (;;) {
         xQueueReceive(s_q, &c, portMAX_DELAY);
-        while (c.type == CMD_PLAY) {
+        while (c.type == CMD_PLAY || c.type == CMD_SEEK) {
+            if (c.type == CMD_SEEK) {
+                uint32_t tot = 0;
+                uint32_t fsz = source_size();
+                xSemaphoreTake(s_mtx, portMAX_DELAY);
+                tot = s_st.total_ms;
+                xSemaphoreGive(s_mtx);
+                if (!last_path || last_is_url || !tot || !fsz) {
+                    free(c.path);
+                    break;
+                }
+                uint32_t target = c.seek_ms >= tot ? (tot > 1000 ? tot - 1000 : 0) : c.seek_ms;
+                c.type = CMD_PLAY;
+                c.is_url = false;
+                c.id = c.id ? c.id : last_id;
+                c.total_ms = tot;
+                c.seek_ms = target;
+                c.byte_off = (uint32_t)((uint64_t)fsz * target / tot);
+                free(c.path);
+                c.path = strdup(last_path);
+                if (!c.path) break;
+            } else {
+                free(last_path);
+                last_path = c.path ? strdup(c.path) : NULL;
+                last_is_url = c.is_url;
+                last_id = c.id;
+            }
             const char *err;
             bool interrupted = play(&c, &next, &err);
             free(c.path);
@@ -276,6 +319,12 @@ void player_play(uint32_t id, const char *path, bool is_url)
     cmd_t c = {.type = CMD_PLAY, .is_url = is_url, .id = id, .path = strdup(path)};
     if (c.path) xQueueSend(s_q, &c, portMAX_DELAY);
     else s_cb(id, "Thiếu bộ nhớ");
+}
+
+void player_seek(uint32_t id, uint32_t ms)
+{
+    cmd_t c = {.type = CMD_SEEK, .id = id, .seek_ms = ms};
+    xQueueSend(s_q, &c, portMAX_DELAY);
 }
 
 void player_stop(void) { send(CMD_STOP); }

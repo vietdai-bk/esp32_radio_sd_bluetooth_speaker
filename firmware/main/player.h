@@ -19,6 +19,7 @@ typedef void (*player_end_cb)(uint32_t id, const char *err);
 
 void player_init(player_end_cb cb);
 void player_play(uint32_t id, const char *path, bool is_url);
+void player_seek(uint32_t id, uint32_t ms);
 void player_stop(void);
 void player_pause(bool on);      // chỉ có nghĩa với file
 void player_volume(int percent);
