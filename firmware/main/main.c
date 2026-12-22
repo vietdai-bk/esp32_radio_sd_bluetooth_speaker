@@ -387,7 +387,7 @@ static void on_end(const ev_t *e)
     s_next_at = now_ms() + wait;
 }
 
-static char s_menu_sel_name[256];
+static char **s_menu_list;
 static int s_menu_sel, s_menu_total;
 
 static void strip_ext(const char *src, char *dst, size_t sz)
@@ -397,11 +397,27 @@ static void strip_ext(const char *src, char *dst, size_t sz)
     if (dot && dot != dst) *dot = 0;
 }
 
-static void refresh_menu_window(int target_sel)
+static int menu_cmp(const void *a, const void *b)
 {
-    static char cur[256];
-    int idx = 0, total = 0;
-    if (!find_track("", 1, cur, sizeof cur, &idx, &total) || total <= 0) {
+    const char *const *sa = (const char *const *)a;
+    const char *const *sb = (const char *const *)b;
+    return name_cmp(*sa, *sb);
+}
+
+static void menu_free_list(void)
+{
+    if (s_menu_list) {
+        for (int i = 0; i < s_menu_total; i++) free(s_menu_list[i]);
+        free(s_menu_list);
+        s_menu_list = NULL;
+    }
+    s_menu_sel = 0;
+    s_menu_total = 0;
+}
+
+static void menu_sync_ui(void)
+{
+    if (!s_menu_list || s_menu_total <= 0) {
         LOCK();
         s.menu_open = false;
         s.menu_count = 0;
@@ -409,43 +425,77 @@ static void refresh_menu_window(int target_sel)
         UNLOCK();
         return;
     }
-    if (target_sel < 1) target_sel = 1;
-    if (target_sel > total) target_sel = total;
-    int start = target_sel - (TRACK_MENU_ROWS / 2);
-    if (start + TRACK_MENU_ROWS - 1 > total) start = total - TRACK_MENU_ROWS + 1;
+    if (s_menu_sel < 1) s_menu_sel = 1;
+    if (s_menu_sel > s_menu_total) s_menu_sel = s_menu_total;
+    int start = s_menu_sel - (TRACK_MENU_ROWS / 2);
+    if (start + TRACK_MENU_ROWS - 1 > s_menu_total) start = s_menu_total - TRACK_MENU_ROWS + 1;
     if (start < 1) start = 1;
-    int count = total - start + 1;
+    int count = s_menu_total - start + 1;
     if (count > TRACK_MENU_ROWS) count = TRACK_MENU_ROWS;
 
-    s_menu_sel = target_sel;
-    s_menu_total = total;
-
     LOCK();
-    s.menu_sel = target_sel;
-    s.menu_total = total;
+    s.menu_sel = s_menu_sel;
+    s.menu_total = s_menu_total;
     s.menu_count = count;
-    s.menu_cursor = target_sel - start;
-    memset(s.menu_items, 0, sizeof s.menu_items);
+    s.menu_cursor = s_menu_sel - start;
+    for (int row = 0; row < TRACK_MENU_ROWS; row++) {
+        if (row < count) strip_ext(s_menu_list[start - 1 + row], s.menu_items[row], sizeof s.menu_items[row]);
+        else s.menu_items[row][0] = 0;
+    }
     UNLOCK();
+    ui_wake();
+}
 
-    int end = start + count - 1;
-    for (int pos = 1; pos <= end; pos++) {
-        if (pos > 1) {
-            if (!find_track(cur, 1, cur, sizeof cur, &idx, &total)) break;
+static bool menu_load_list(const char *current_name)
+{
+    menu_free_list();
+    if (!sd_acquire()) return false;
+    DIR *d = opendir(SD_MOUNT);
+    if (!d) {
+        sd_release();
+        return false;
+    }
+    int cap = 16, n = 0;
+    char **list = malloc((size_t)cap * sizeof *list);
+    if (!list) {
+        closedir(d);
+        sd_release();
+        return false;
+    }
+    for (struct dirent *e; n < 256 && (e = readdir(d));) {
+        if (e->d_type == DT_DIR || !is_audio_file(e->d_name)) continue;
+        if (n >= cap) {
+            int ncap = cap * 2;
+            if (ncap > 256) ncap = 256;
+            char **tmp = realloc(list, (size_t)ncap * sizeof *tmp);
+            if (!tmp) break;
+            list = tmp;
+            cap = ncap;
         }
-        if (pos == target_sel) {
-            strlcpy(s_menu_sel_name, cur, sizeof s_menu_sel_name);
-        }
-        if (pos >= start && pos <= end) {
-            int row = pos - start;
-            char clean[64];
-            strip_ext(cur, clean, sizeof clean);
-            LOCK();
-            strlcpy(s.menu_items[row], clean, sizeof s.menu_items[row]);
-            UNLOCK();
+        char *copy = strdup(e->d_name);
+        if (!copy) break;
+        list[n++] = copy;
+    }
+    closedir(d);
+    sd_release();
+
+    if (n <= 0) {
+        free(list);
+        return false;
+    }
+    qsort(list, (size_t)n, sizeof *list, menu_cmp);
+    s_menu_list = list;
+    s_menu_total = n;
+    s_menu_sel = 1;
+    if (current_name && current_name[0]) {
+        for (int i = 0; i < n; i++) {
+            if (name_cmp(list[i], current_name) == 0) {
+                s_menu_sel = i + 1;
+                break;
+            }
         }
     }
-    ui_wake();
+    return true;
 }
 
 static void handle(const ev_t *e)
@@ -455,13 +505,18 @@ static void handle(const ev_t *e)
     case EV_TOGGLE:
         if (s_ota_locked) break;
         if (s.menu_open) {
+            char chosen[256] = {0};
+            if (s_menu_list && s_menu_sel >= 1 && s_menu_sel <= s_menu_total) {
+                strlcpy(chosen, s_menu_list[s_menu_sel - 1], sizeof chosen);
+            }
+            menu_free_list();
             LOCK();
             s.menu_open = false;
             UNLOCK();
-            if (can && s.mode == MODE_SD && s_menu_sel_name[0]) {
+            if (can && s.mode == MODE_SD && chosen[0]) {
                 set_error(NULL);
                 s_fails = 0;
-                set_track(s_menu_sel_name, 0, 0);
+                set_track(chosen, 0, 0);
                 play_file(0);
             }
             ui_wake();
@@ -487,12 +542,9 @@ static void handle(const ev_t *e)
     case EV_NEXT:
     case EV_PREV:
         if (!can || s.charge_mode) break;
-        if (s.menu_open && s.mode == MODE_SD) {
-            int n = s_menu_total > 0 ? s_menu_total : s.total;
-            if (n > 0) {
-                int next_sel = e->type == EV_NEXT ? (s_menu_sel % n) + 1 : (s_menu_sel > 1 ? s_menu_sel - 1 : n);
-                refresh_menu_window(next_sel);
-            }
+        if (s.menu_open && s.mode == MODE_SD && s_menu_total > 0) {
+            s_menu_sel = e->type == EV_NEXT ? (s_menu_sel % s_menu_total) + 1 : (s_menu_sel > 1 ? s_menu_sel - 1 : s_menu_total);
+            menu_sync_ui();
             break;
         }
         set_error(NULL);
@@ -502,18 +554,18 @@ static void handle(const ev_t *e)
     case EV_TRACK_MENU:
         if (!can || s.charge_mode || s.mode != MODE_SD) break;
         if (s.menu_open) {
+            menu_free_list();
             LOCK();
             s.menu_open = false;
             UNLOCK();
             ESP_LOGI(TAG, "đóng danh sách bài hát");
             ui_wake();
-        } else {
-            int cur_idx = (s.index >= 1 && s.total > 0 && s.index <= s.total) ? s.index : 1;
+        } else if (menu_load_list(s.name)) {
             LOCK();
             s.menu_open = true;
             UNLOCK();
-            refresh_menu_window(cur_idx);
-            if (s.menu_open) ESP_LOGI(TAG, "mở danh sách bài hát (%d/%d)", s.menu_sel, s.menu_total);
+            menu_sync_ui();
+            ESP_LOGI(TAG, "mở danh sách bài hát (%d/%d)", s.menu_sel, s.menu_total);
         }
         break;
     case EV_PLAY_FILE:
@@ -539,6 +591,7 @@ static void handle(const ev_t *e)
     case EV_OTA_LOCK:
         s_ota_locked = e->value != 0;
         if (s_ota_locked) {
+            menu_free_list();
             LOCK();
             s.menu_open = false;
             UNLOCK();
@@ -549,6 +602,7 @@ static void handle(const ev_t *e)
     case EV_MODE:
         if (!can || s.mode == MODE_BT) break;
         if ((e->value == MODE_SD || e->value == MODE_RADIO) && (loa_mode_t)e->value != s.mode) {
+            menu_free_list();
             LOCK();
             s.charge_mode = false;
             s.menu_open = false;
@@ -570,6 +624,7 @@ static void handle(const ev_t *e)
             ESP_LOGI(TAG, "thoát chế độ sạc pin");
             ui_wake();
         } else if (s.bat_pct >= 100) {
+            menu_free_list();
             board_dac_mute(true);
             stop();
             LOCK();

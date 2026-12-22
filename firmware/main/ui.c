@@ -479,7 +479,15 @@ void ui_render(const app_status_t *a, const net_status_t *n, unsigned tick)
         return;
     }
     if (menu_view) {
-        if (CHANGED("%u", view_gen)) {
+        static unsigned prev_gen;
+        static int prev_cursor = -1, prev_count = -1;
+        static char prev_items[TRACK_MENU_ROWS][64];
+        bool reset = prev_gen != view_gen;
+        if (reset) {
+            prev_gen = view_gen;
+            prev_cursor = -1;
+            prev_count = -1;
+            memset(prev_items, 0, sizeof prev_items);
             fill(10, 56, 220, 1, DIM);
             text(8, 216, 224, &font_small, "N/P: move · Play: go · Hold N", DIM, BG, 1);
         }
@@ -487,19 +495,26 @@ void ui_render(const app_status_t *a, const net_status_t *n, unsigned tick)
         if (CHANGED("%u%s", view_gen, buf)) {
             text(12, 36, 216, &font_small, buf, acc, BG, 0);
         }
-        if (CHANGED("%u%d%d%d%s", view_gen, a->menu_sel, a->menu_total, a->menu_count,
-                    a->menu_count > 0 ? a->menu_items[a->menu_cursor] : "")) {
-            for (int i = 0; i < TRACK_MENU_ROWS; i++) {
-                int y = 62 + i * 29;
-                bool valid = i < a->menu_count;
-                bool sel = valid && i == a->menu_cursor;
-                const char *lbl = valid ? a->menu_items[i] : "";
-                uint16_t fg = sel ? BG : FG;
-                uint16_t bg = sel ? acc : BG;
-                fill(8, y, 224, 27, bg);
-                if (valid) text(14, y + 6, 212, &font_small, lbl, fg, bg, 0);
+        for (int i = 0; i < TRACK_MENU_ROWS; i++) {
+            int y = 62 + i * 29;
+            bool valid = i < a->menu_count;
+            bool was_valid = i < prev_count;
+            bool sel = valid && i == a->menu_cursor;
+            bool was_sel = was_valid && i == prev_cursor;
+            const char *lbl = valid ? a->menu_items[i] : "";
+            bool text_changed = reset || valid != was_valid || strcmp(prev_items[i], lbl) != 0;
+            bool sel_changed = sel != was_sel;
+            if (!text_changed && !sel_changed) continue;
+            // Vẽ thanh nhấn 4px bên trái + chữ (không tô lại cả khối 224x27 → mượt, hết lag)
+            fill(8, y + 2, 4, 22, sel ? acc : BG);
+            if (text_changed || sel_changed) {
+                if (valid) text(18, y + 5, 214, &font_small, lbl, sel ? acc : FG, BG, 0);
+                else fill(18, y, 214, 26, BG);
             }
+            strlcpy(prev_items[i], lbl, sizeof prev_items[i]);
         }
+        prev_cursor = a->menu_cursor;
+        prev_count = a->menu_count;
         return;
     }
     if (CHANGED("%u%d", view_gen, a->mode)) art(ART_X, ART_Y, ART, a->mode, acc);
