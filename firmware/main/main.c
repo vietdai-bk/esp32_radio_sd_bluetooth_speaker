@@ -387,12 +387,86 @@ static void on_end(const ev_t *e)
     s_next_at = now_ms() + wait;
 }
 
+static char s_menu_sel_name[256];
+static int s_menu_sel, s_menu_total;
+
+static void strip_ext(const char *src, char *dst, size_t sz)
+{
+    strlcpy(dst, src ? src : "", sz);
+    char *dot = strrchr(dst, '.');
+    if (dot && dot != dst) *dot = 0;
+}
+
+static void refresh_menu_window(int target_sel)
+{
+    static char cur[256];
+    int idx = 0, total = 0;
+    if (!find_track("", 1, cur, sizeof cur, &idx, &total) || total <= 0) {
+        LOCK();
+        s.menu_open = false;
+        s.menu_count = 0;
+        s.menu_total = 0;
+        UNLOCK();
+        return;
+    }
+    if (target_sel < 1) target_sel = 1;
+    if (target_sel > total) target_sel = total;
+    int start = target_sel - (TRACK_MENU_ROWS / 2);
+    if (start + TRACK_MENU_ROWS - 1 > total) start = total - TRACK_MENU_ROWS + 1;
+    if (start < 1) start = 1;
+    int count = total - start + 1;
+    if (count > TRACK_MENU_ROWS) count = TRACK_MENU_ROWS;
+
+    s_menu_sel = target_sel;
+    s_menu_total = total;
+
+    LOCK();
+    s.menu_sel = target_sel;
+    s.menu_total = total;
+    s.menu_count = count;
+    s.menu_cursor = target_sel - start;
+    memset(s.menu_items, 0, sizeof s.menu_items);
+    UNLOCK();
+
+    int end = start + count - 1;
+    for (int pos = 1; pos <= end; pos++) {
+        if (pos > 1) {
+            if (!find_track(cur, 1, cur, sizeof cur, &idx, &total)) break;
+        }
+        if (pos == target_sel) {
+            strlcpy(s_menu_sel_name, cur, sizeof s_menu_sel_name);
+        }
+        if (pos >= start && pos <= end) {
+            int row = pos - start;
+            char clean[64];
+            strip_ext(cur, clean, sizeof clean);
+            LOCK();
+            strlcpy(s.menu_items[row], clean, sizeof s.menu_items[row]);
+            UNLOCK();
+        }
+    }
+    ui_wake();
+}
+
 static void handle(const ev_t *e)
 {
     bool can = !s.bat_low && !s_ota_locked;
     switch (e->type) {
     case EV_TOGGLE:
         if (s_ota_locked) break;
+        if (s.menu_open) {
+            LOCK();
+            s.menu_open = false;
+            UNLOCK();
+            if (can && s.mode == MODE_SD && s_menu_sel_name[0]) {
+                set_error(NULL);
+                s_fails = 0;
+                set_track(s_menu_sel_name, 0, 0);
+                play_file(0);
+            }
+            ui_wake();
+            break;
+        }
         if (s.charge_mode) {
             LOCK();
             s.charge_mode = false;
@@ -413,9 +487,34 @@ static void handle(const ev_t *e)
     case EV_NEXT:
     case EV_PREV:
         if (!can || s.charge_mode) break;
+        if (s.menu_open && s.mode == MODE_SD) {
+            int n = s_menu_total > 0 ? s_menu_total : s.total;
+            if (n > 0) {
+                int next_sel = e->type == EV_NEXT ? (s_menu_sel % n) + 1 : (s_menu_sel > 1 ? s_menu_sel - 1 : n);
+                refresh_menu_window(next_sel);
+            }
+            break;
+        }
         set_error(NULL);
         s_fails = 0;
         step(e->type == EV_NEXT ? 1 : -1);
+        break;
+    case EV_TRACK_MENU:
+        if (!can || s.charge_mode || s.mode != MODE_SD) break;
+        if (s.menu_open) {
+            LOCK();
+            s.menu_open = false;
+            UNLOCK();
+            ESP_LOGI(TAG, "đóng danh sách bài hát");
+            ui_wake();
+        } else {
+            int cur_idx = (s.index >= 1 && s.total > 0 && s.index <= s.total) ? s.index : 1;
+            LOCK();
+            s.menu_open = true;
+            UNLOCK();
+            refresh_menu_window(cur_idx);
+            if (s.menu_open) ESP_LOGI(TAG, "mở danh sách bài hát (%d/%d)", s.menu_sel, s.menu_total);
+        }
         break;
     case EV_PLAY_FILE:
         if (!can || s.charge_mode || s.mode != MODE_SD) break;
@@ -440,6 +539,9 @@ static void handle(const ev_t *e)
     case EV_OTA_LOCK:
         s_ota_locked = e->value != 0;
         if (s_ota_locked) {
+            LOCK();
+            s.menu_open = false;
+            UNLOCK();
             board_dac_mute(true);
             stop();
         }
@@ -447,11 +549,10 @@ static void handle(const ev_t *e)
     case EV_MODE:
         if (!can || s.mode == MODE_BT) break;
         if ((e->value == MODE_SD || e->value == MODE_RADIO) && (loa_mode_t)e->value != s.mode) {
-            if (s.charge_mode) {
-                LOCK();
-                s.charge_mode = false;
-                UNLOCK();
-            }
+            LOCK();
+            s.charge_mode = false;
+            s.menu_open = false;
+            UNLOCK();
             set_mode((loa_mode_t)e->value);
         }
         break;
@@ -473,6 +574,7 @@ static void handle(const ev_t *e)
             stop();
             LOCK();
             s.charge_mode = true;
+            s.menu_open = false;
             UNLOCK();
             ESP_LOGI(TAG, "vào chế độ sạc pin");
             ui_wake();
@@ -505,8 +607,8 @@ static void scan_inputs(void)
 {
     const uint8_t btn = PCF_PLAY | PCF_NEXT | PCF_PREV;
     static uint8_t btn_last = 0xFF, stable = PCF_PLAY | PCF_NEXT | PCF_PREV;
-    static int btn_same, play_hold, prev_hold;
-    static bool play_long_fired, prev_long_fired;
+    static int btn_same, play_hold, prev_hold, next_hold;
+    static bool play_long_fired, prev_long_fired, next_long_fired;
     uint8_t v;
     if (!board_read_inputs(&v)) return;
     const uint8_t bv = v & btn;
@@ -545,13 +647,26 @@ static void scan_inputs(void)
         }
         ev_t e = {0};
         if ((up & PCF_PLAY) && !play_long_fired) e.type = EV_TOGGLE, handle(&e);
-        if (down & PCF_NEXT) e.type = EV_NEXT, handle(&e);
+        bool next_wait_long = s.mode == MODE_SD && !s.charge_mode && s.ota_confirm != OTA_CFM_WAITING;
+        if ((!next_wait_long && (down & PCF_NEXT)) || (next_wait_long && (up & PCF_NEXT) && !next_long_fired)) {
+            e.type = EV_NEXT, handle(&e);
+        }
         bool prev_wait_long = s.bat_pct >= 100 || s.charge_mode;
         if ((!prev_wait_long && (down & PCF_PREV)) || (prev_wait_long && (up & PCF_PREV) && !prev_long_fired)) {
             e.type = EV_PREV, handle(&e);
         }
     }
 skip_btn:
+    if (!(stable & PCF_NEXT) && !s_ota_locked && s.ota_confirm != OTA_CFM_WAITING && s.mode == MODE_SD && !s.charge_mode) {
+        if (!next_long_fired && ++next_hold >= 100) {
+            next_long_fired = true;
+            ev_t e = {.type = EV_TRACK_MENU};
+            handle(&e);
+        }
+    } else if (stable & PCF_NEXT) {
+        next_hold = 0;
+        next_long_fired = false;
+    }
     if (!(stable & PCF_PLAY) && !s_ota_locked && s.ota_confirm != OTA_CFM_WAITING) {
         if (!play_long_fired && ++play_hold >= 300) {
             play_long_fired = true;

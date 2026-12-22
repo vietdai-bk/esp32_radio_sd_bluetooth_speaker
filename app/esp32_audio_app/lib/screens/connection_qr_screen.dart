@@ -349,6 +349,49 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                   ),
                 ],
               ),
+              if (controller.wifiIpMap.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: AppColors.hairline),
+                const SizedBox(height: 10),
+                const Text('IP đã lưu theo Wi-Fi', style: AppType.smallStrong),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final entry in controller.wifiIpMap.entries)
+                      InputChip(
+                        avatar: Icon(
+                          s.espIp == entry.value
+                              ? Icons.check_circle_rounded
+                              : Icons.wifi_rounded,
+                          size: 15,
+                          color: s.espIp == entry.value
+                              ? AppColors.accentInk
+                              : AppColors.inkMuted,
+                        ),
+                        label: Text(
+                          '${entry.key} · ${entry.value}',
+                          style: AppType.tabular(AppType.smallStrong),
+                        ),
+                        onPressed: () async {
+                          _ipCtrl.text = entry.value;
+                          await controller.updateEspIp(entry.value);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Đang kết nối ${entry.key} (${entry.value})...',
+                              ),
+                            ),
+                          );
+                        },
+                        onDeleted: () =>
+                            controller.removeSavedWifiIp(entry.key),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -478,16 +521,26 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: Text(
-                                  ssid,
-                                  style: (inUse
-                                          ? AppType.bodyStrong
-                                          : AppType.body)
-                                      .copyWith(
-                                    color: inUse
-                                        ? AppColors.accentInk
-                                        : AppColors.inkPrimary,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      ssid,
+                                      style: (inUse
+                                              ? AppType.bodyStrong
+                                              : AppType.body)
+                                          .copyWith(
+                                        color: inUse
+                                            ? AppColors.accentInk
+                                            : AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                    if (controller.wifiIpMap[ssid] != null)
+                                      Text(
+                                        'IP đã lưu: ${controller.wifiIpMap[ssid]}',
+                                        style: AppType.tabular(AppType.small),
+                                      ),
+                                  ],
                                 ),
                               ),
                               IconButton(
@@ -849,6 +902,27 @@ class _ConnectionQrScreenState extends State<ConnectionQrScreen> {
                         ),
                       ],
                     ),
+                    if (s.batteryMv > 0) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _DiagMetric(
+                              label: 'Điện áp pin',
+                              value:
+                                  '${(s.batteryMv / 1000).toStringAsFixed(2)} V (${s.batteryMv} mV)',
+                            ),
+                          ),
+                          Expanded(
+                            child: _DiagMetric(
+                              label: 'Chân GPIO3 (÷5)',
+                              value:
+                                  '${(s.batteryMv / 5000).toStringAsFixed(3)} V',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

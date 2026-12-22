@@ -6,9 +6,11 @@ import 'package:esp32_audio_app/models/speaker_models.dart';
 import 'package:esp32_audio_app/services/ejs_solver.dart';
 import 'package:esp32_audio_app/services/esp32_api_service.dart';
 import 'package:esp32_audio_app/services/media_notification_service.dart';
+import 'package:esp32_audio_app/services/wifi_connect_service.dart';
 import 'package:esp32_audio_app/services/youtube_service.dart';
 import 'package:esp32_audio_app/utils/filename_normalizer.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +24,7 @@ class SpeakerController extends ChangeNotifier {
         _api = apiService ?? Esp32ApiService(),
         _youtube = youtubeService ?? YoutubeService(solver: MethodChannelEjsSolver()) {
     _wireMediaHandlerCallbacks();
+    _wireVolumeKeyChannel();
     _syncMediaPopup();
   }
 
@@ -96,6 +99,10 @@ class SpeakerController extends ChangeNotifier {
   static const String _prefDemoMode = 'demo_mode';
   static const String _prefPopupEnabled = 'lockscreen_popup';
   static const String _prefYoutubeServerUrl = 'yt_server_url';
+  static const String _prefWifiIpMap = 'wifi_ip_map';
+
+  final Map<String, String> _wifiIpMap = {};
+  Map<String, String> get wifiIpMap => Map.unmodifiable(_wifiIpMap);
 
   Future<void> initialize() async {
     try {
@@ -107,6 +114,23 @@ class SpeakerController extends ChangeNotifier {
           (prefs.getString(_prefYoutubeServerUrl) ?? '').trim();
       _youtubeServerUrl =
           savedYtServer.isNotEmpty ? savedYtServer : defaultYoutubeServerUrl;
+
+      final rawWifiIps = prefs.getString(_prefWifiIpMap);
+      if (rawWifiIps != null && rawWifiIps.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawWifiIps);
+          if (decoded is Map) {
+            _wifiIpMap.clear();
+            decoded.forEach((k, v) {
+              final ssid = k.toString().trim();
+              final ip = v.toString().trim();
+              if (ssid.isNotEmpty && ip.isNotEmpty && ip != '192.168.4.1') {
+                _wifiIpMap[ssid] = ip;
+              }
+            });
+          }
+        } catch (_) {}
+      }
 
       _state = _state.copyWith(
         espIp: (savedIp != null && savedIp.trim().isNotEmpty)
@@ -130,6 +154,38 @@ class SpeakerController extends ChangeNotifier {
 
     _syncMediaPopup();
     notifyListeners();
+  }
+
+  static const MethodChannel _volumeKeysChannel =
+      MethodChannel('esp32_audio_app/volume_keys');
+  bool? _lastVolumeIntercept;
+
+  void _wireVolumeKeyChannel() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    _volumeKeysChannel.setMethodCallHandler((call) async {
+      if (call.method == 'volumeKey') {
+        final delta = (call.arguments as num?)?.toInt() ?? 0;
+        if (delta != 0 && (_state.deviceReachable || _state.isDemoMode)) {
+          stepVolume(delta);
+        }
+      }
+    });
+  }
+
+  void _syncVolumeKeyIntercept() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final shouldIntercept = _state.deviceReachable || _state.isDemoMode;
+    if (_lastVolumeIntercept == shouldIntercept) return;
+    _lastVolumeIntercept = shouldIntercept;
+    _volumeKeysChannel
+        .invokeMethod<void>('setIntercept', {'enabled': shouldIntercept})
+        .catchError((_) {});
+  }
+
+  @override
+  void notifyListeners() {
+    _syncVolumeKeyIntercept();
+    super.notifyListeners();
   }
 
   void _wireMediaHandlerCallbacks() {
@@ -444,6 +500,14 @@ class SpeakerController extends ChangeNotifier {
       );
       _syncMediaPopup();
       notifyListeners();
+
+      if (p.online &&
+          p.ssid.trim().isNotEmpty &&
+          p.ip.trim().isNotEmpty &&
+          p.ip.trim() != '192.168.4.1' &&
+          _wifiIpMap[p.ssid.trim()] != p.ip.trim()) {
+        unawaited(saveWifiIp(p.ssid.trim(), p.ip.trim()));
+      }
 
       final wifiKey = '${p.online}|${p.ssid}';
       if (justConnected) {
@@ -1134,6 +1198,111 @@ class SpeakerController extends ChangeNotifier {
     }
   }
 
+  Future<void> saveWifiIp(String ssid, String ip) async {
+    final cleanSsid = ssid.trim();
+    final cleanIp = ip.trim();
+    if (cleanSsid.isEmpty || cleanIp.isEmpty || cleanIp == '192.168.4.1') {
+      return;
+    }
+    if (_wifiIpMap[cleanSsid] == cleanIp) return;
+    _wifiIpMap[cleanSsid] = cleanIp;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefWifiIpMap, jsonEncode(_wifiIpMap));
+    } catch (_) {}
+  }
+
+  Future<void> removeSavedWifiIp(String ssid) async {
+    final cleanSsid = ssid.trim();
+    if (!_wifiIpMap.containsKey(cleanSsid)) return;
+    _wifiIpMap.remove(cleanSsid);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefWifiIpMap, jsonEncode(_wifiIpMap));
+    } catch (_) {}
+  }
+
+  Future<({String? newIp, String message})> provisionWifiAndCaptureIp({
+    required String ssid,
+    required String password,
+  }) async {
+    final cleanSsid = ssid.trim();
+    if (cleanSsid.isEmpty || cleanSsid.length > 32) {
+      return (newIp: null, message: 'Tên Wi-Fi phải dài 1–32 ký tự.');
+    }
+    if (password.isNotEmpty && (password.length < 8 || password.length > 63)) {
+      return (
+        newIp: null,
+        message: 'Mật khẩu Wi-Fi phải dài 8–63 ký tự (hoặc để trống nếu mạng mở).'
+      );
+    }
+    if (_state.isDemoMode) {
+      await saveWifiIp(cleanSsid, '192.168.1.105');
+      return (
+        newIp: '192.168.1.105',
+        message: 'Demo: Đã gửi Wi-Fi "$cleanSsid" (192.168.1.105).'
+      );
+    }
+
+    final host = _state.espIp;
+    try {
+      await _api.configureWifi(
+        host: host,
+        ssid: cleanSsid,
+        password: password,
+      );
+    } catch (e) {
+      return (newIp: null, message: 'Lỗi gửi Wi-Fi: $e');
+    }
+
+    // Thử chờ loa lấy IP mới trên mạng vừa cấu hình để tự lưu SSID -> IP
+    String? capturedIp;
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      try {
+        final st = await _api.fetchStatus(host);
+        if (st.online &&
+            st.ssid.trim() == cleanSsid &&
+            st.ip.trim().isNotEmpty &&
+            st.ip.trim() != '192.168.4.1') {
+          capturedIp = st.ip.trim();
+          break;
+        }
+      } catch (_) {
+        // Nếu loa đã tắt AP giữa chừng thì dừng poll
+        if (host == '192.168.4.1' && i >= 2) break;
+      }
+    }
+
+    if (capturedIp != null) {
+      await saveWifiIp(cleanSsid, capturedIp);
+      await WifiConnectService.disconnectFromAp();
+      await updateEspIp(capturedIp);
+      return (
+        newIp: capturedIp,
+        message: 'Đã kết nối "$cleanSsid" và lưu IP $capturedIp.'
+      );
+    }
+
+    final knownIp = _wifiIpMap[cleanSsid];
+    await WifiConnectService.disconnectFromAp();
+    if (knownIp != null && knownIp.isNotEmpty) {
+      await updateEspIp(knownIp);
+      return (
+        newIp: knownIp,
+        message:
+            'Đã gửi Wi-Fi "$cleanSsid". App chuyển sang IP đã lưu $knownIp.'
+      );
+    }
+    return (
+      newIp: null,
+      message:
+          'Đã gửi Wi-Fi "$cleanSsid" cho loa. Xem IP mới trên màn hình LCD của loa.'
+    );
+  }
+
   Future<String> useSavedWifi(String ssid) async {
     if (_state.isDemoMode) {
       _state = _state.copyWith(wifiSsid: ssid, wifiConnected: true);
@@ -1142,6 +1311,10 @@ class SpeakerController extends ChangeNotifier {
     }
     try {
       await _api.useSavedWifi(_state.espIp, ssid);
+      final savedIp = _wifiIpMap[ssid];
+      if (savedIp != null && savedIp.isNotEmpty) {
+        return 'Loa đang kết nối $ssid (IP đã lưu: $savedIp).';
+      }
       return 'Loa đang kết nối $ssid. Xem địa chỉ IP mới trên màn hình loa.';
     } catch (e) {
       return 'Lỗi chuyển Wi-Fi: $e';

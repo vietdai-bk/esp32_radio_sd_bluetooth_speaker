@@ -3,6 +3,7 @@
 #include "player.h"
 
 enum { OTA_UI_IDLE = -1, OTA_UI_DONE = 101, OTA_UI_ROLLBACK = 102 };
+#define TRACK_MENU_ROWS 5
 typedef enum { OTA_CFM_IDLE, OTA_CFM_WAITING, OTA_CFM_APPROVED, OTA_CFM_CANCELLED, OTA_CFM_TIMEOUT } ota_confirm_state_t;
 
 typedef struct {
@@ -24,11 +25,15 @@ typedef struct {
     ota_confirm_state_t ota_confirm;
     int ota_confirm_s;      // giây còn lại chờ bấm NEXT/PREV trên loa
     char fw_ver[16];        // phiên bản hiện tại, vd "v1.0.4"
+    bool menu_open;         // true khi giữ NEXT ở chế độ SD để duyệt & chọn bài nhanh
+    int menu_sel, menu_total;
+    int menu_count, menu_cursor;
+    char menu_items[TRACK_MENU_ROWS][64];
 } app_status_t;
 
 void app_status(app_status_t *out);
 
-typedef enum { EV_TOGGLE, EV_NEXT, EV_PREV, EV_PLAY_FILE, EV_PLAY_STATION, EV_VOLUME, EV_END, EV_OTA_LOCK, EV_MODE, EV_WIFI_SETUP, EV_CHARGE_MODE } app_ev_t;
+typedef enum { EV_TOGGLE, EV_NEXT, EV_PREV, EV_PLAY_FILE, EV_PLAY_STATION, EV_VOLUME, EV_END, EV_OTA_LOCK, EV_MODE, EV_WIFI_SETUP, EV_CHARGE_MODE, EV_TRACK_MENU } app_ev_t;
 // str được chép lại. Trả về false nếu hàng đợi đầy.
 bool app_post(app_ev_t type, int value, const char *str);
 // File này có đang được chọn phát không (để không cho xoá).

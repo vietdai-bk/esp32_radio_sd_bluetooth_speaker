@@ -341,7 +341,8 @@ void ui_render(const app_status_t *a, const net_status_t *n, unsigned tick)
     const bool startup_qr = (a->mode != MODE_RADIO && a->wifi_setup_s > 0 && !n->online && n->ap) || manual_qr;
     const bool qr_view = !ota_view && !confirm_view && !notice_view && n->ap && (manual_qr || (!n->online && (a->mode == MODE_RADIO || a->wifi_setup_s > 0)));
     const bool charge_view = !ota_view && !confirm_view && !notice_view && !qr_view && a->charge_mode;
-    const int view = ota_view ? 2 : confirm_view ? 4 : notice_view ? 3 : qr_view ? 1 : charge_view ? 5 : 0;
+    const bool menu_view = !ota_view && !confirm_view && !notice_view && !qr_view && !charge_view && a->menu_open;
+    const int view = ota_view ? 2 : confirm_view ? 4 : notice_view ? 3 : qr_view ? 1 : charge_view ? 5 : menu_view ? 6 : 0;
     char buf[160];
 
     if (first) {
@@ -475,6 +476,30 @@ void ui_render(const app_status_t *a, const net_status_t *n, unsigned tick)
         if (a->bat_mv > 0) snprintf(buf, sizeof buf, "%.2fV · Charging", a->bat_mv / 1000.0);
         else strcpy(buf, "Charging...");
         if (CHANGED("%u%s", view_gen, buf)) text(12, 184, 216, &font_small, buf, FG, BG, 1);
+        return;
+    }
+    if (menu_view) {
+        if (CHANGED("%u", view_gen)) {
+            fill(10, 56, 220, 1, DIM);
+            text(8, 216, 224, &font_small, "N/P: move · Play: go · Hold N", DIM, BG, 1);
+        }
+        snprintf(buf, sizeof buf, "Tracks · %d/%d", a->menu_sel, a->menu_total);
+        if (CHANGED("%u%s", view_gen, buf)) {
+            text(12, 36, 216, &font_small, buf, acc, BG, 0);
+        }
+        if (CHANGED("%u%d%d%d%s", view_gen, a->menu_sel, a->menu_total, a->menu_count,
+                    a->menu_count > 0 ? a->menu_items[a->menu_cursor] : "")) {
+            for (int i = 0; i < TRACK_MENU_ROWS; i++) {
+                int y = 62 + i * 29;
+                bool valid = i < a->menu_count;
+                bool sel = valid && i == a->menu_cursor;
+                const char *lbl = valid ? a->menu_items[i] : "";
+                uint16_t fg = sel ? BG : FG;
+                uint16_t bg = sel ? acc : BG;
+                fill(8, y, 224, 27, bg);
+                if (valid) text(14, y + 6, 212, &font_small, lbl, fg, bg, 0);
+            }
+        }
         return;
     }
     if (CHANGED("%u%d", view_gen, a->mode)) art(ART_X, ART_Y, ART, a->mode, acc);

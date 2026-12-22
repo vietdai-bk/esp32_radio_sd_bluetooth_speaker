@@ -1,4 +1,5 @@
 import 'package:esp32_audio_app/models/speaker_models.dart';
+import 'package:esp32_audio_app/services/wifi_connect_service.dart';
 import 'package:esp32_audio_app/state/speaker_controller.dart';
 import 'package:esp32_audio_app/theme/app_theme.dart';
 import 'package:esp32_audio_app/utils/qr_parser.dart';
@@ -72,33 +73,77 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     final payload = QrConnectionParser.parse(raw);
     if (!mounted) return;
 
-    await showModalBottomSheet<void>(
+    if (payload.isSpeakerApWifi) {
+      await _handleSpeakerApQr(payload);
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: AppColors.bgSurface,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => _QrResultSheet(
+          payload: payload,
+          onConfirm: () async {
+            final controller = context.read<SpeakerController>();
+            final summary = await controller.applyQrPayload(payload);
+            if (!ctx.mounted) return;
+            Navigator.of(ctx).pop();
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(summary)),
+            );
+            if (payload.type != QrPayloadType.unknown) {
+              Navigator.of(context).pop();
+            }
+          },
+        ),
+      );
+    }
+
+    if (mounted) {
+      setState(() => _isProcessing = false);
+    }
+  }
+
+  Future<void> _handleSpeakerApQr(QrConnectionPayload payload) async {
+    final ssid = payload.wifiSsid ?? '';
+    final pass = payload.wifiPassword ?? '';
+    final controller = context.read<SpeakerController>();
+
+    final connected = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: AppColors.bgSurface,
+      isScrollControlled: true,
+      isDismissible: false,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _ApConnectingSheet(ssid: ssid, password: pass),
+    );
+
+    if (!mounted || connected != true) return;
+
+    await controller.connectToApSetupMode();
+    if (!mounted) return;
+
+    final provisionedMsg = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: AppColors.bgSurface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => _QrResultSheet(
-        payload: payload,
-        onConfirm: () async {
-          final controller = context.read<SpeakerController>();
-          final summary = await controller.applyQrPayload(payload);
-          if (!ctx.mounted) return;
-          Navigator.of(ctx).pop();
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(summary)),
-          );
-          if (payload.type != QrPayloadType.unknown) {
-            Navigator.of(context).pop();
-          }
-        },
-      ),
+      builder: (ctx) => _WifiProvisionSheet(apSsid: ssid),
     );
 
-    if (mounted) {
-      setState(() => _isProcessing = false);
+    if (!mounted) return;
+    if (provisionedMsg != null && provisionedMsg.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(provisionedMsg)),
+      );
+      Navigator.of(context).pop();
     }
   }
 
@@ -435,5 +480,373 @@ class _QrResultSheet extends StatelessWidget {
     if (p.hasWifi) return 'Gửi Wi-Fi này cho loa';
     if (p.type == QrPayloadType.unknown) return 'Đóng';
     return 'Áp dụng';
+  }
+}
+
+class _ApConnectingSheet extends StatefulWidget {
+  const _ApConnectingSheet({
+    required this.ssid,
+    required this.password,
+  });
+
+  final String ssid;
+  final String password;
+
+  @override
+  State<_ApConnectingSheet> createState() => _ApConnectingSheetState();
+}
+
+class _ApConnectingSheetState extends State<_ApConnectingSheet> {
+  bool _connecting = true;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _attemptConnect();
+  }
+
+  Future<void> _attemptConnect() async {
+    if (mounted) {
+      setState(() {
+        _connecting = true;
+        _failed = false;
+      });
+    }
+    final ok = await WifiConnectService.connectToAp(
+      ssid: widget.ssid,
+      password: widget.password,
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop(true);
+    } else {
+      if (widget.password.isNotEmpty) {
+        Clipboard.setData(ClipboardData(text: widget.password));
+      }
+      setState(() {
+        _connecting = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.hairline,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Kết nối Wi-Fi của loa', style: AppType.heading),
+          const SizedBox(height: 12),
+          Text('Wi-Fi: ${widget.ssid}', style: AppType.bodyStrong),
+          if (widget.password.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Mật khẩu: ${widget.password}',
+                    style: AppType.tabular(AppType.body),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: widget.password));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Đã chép mật khẩu AP')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Chép MK'),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (_connecting) ...[
+            const Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Đang kết nối vào Wi-Fi loa... Hãy bấm "Kết nối" nếu máy hỏi.',
+                    style: AppType.small,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Hủy'),
+              ),
+            ),
+          ] else if (_failed) ...[
+            Text(
+              'Chưa tự kết nối được (đã chép sẵn mật khẩu). Bạn có thể thử lại hoặc tự vào Wi-Fi loa rồi bấm "Đã kết nối".',
+              style: AppType.small.copyWith(color: AppColors.semanticWarning),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _attemptConnect,
+                    child: const Text('Thử lại'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Đã kết nối'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Đóng'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WifiProvisionSheet extends StatefulWidget {
+  const _WifiProvisionSheet({required this.apSsid});
+
+  final String apSsid;
+
+  @override
+  State<_WifiProvisionSheet> createState() => _WifiProvisionSheetState();
+}
+
+class _WifiProvisionSheetState extends State<_WifiProvisionSheet> {
+  final TextEditingController _ssidCtrl = TextEditingController();
+  final TextEditingController _passCtrl = TextEditingController();
+  bool _obscure = true;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<SpeakerController>().scanNearbyWifis();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ssidCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final ssid = _ssidCtrl.text.trim();
+    if (ssid.isEmpty) {
+      setState(() => _error = 'Vui lòng nhập hoặc chọn tên Wi-Fi.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final controller = context.read<SpeakerController>();
+    final res = await controller.provisionWifiAndCaptureIp(
+      ssid: ssid,
+      password: _passCtrl.text,
+    );
+    if (!mounted) return;
+    if (res.message.startsWith('Lỗi') ||
+        res.message.startsWith('Tên Wi-Fi') ||
+        res.message.startsWith('Mật khẩu')) {
+      setState(() {
+        _submitting = false;
+        _error = res.message;
+      });
+      return;
+    }
+    Navigator.of(context).pop(res.message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<SpeakerController>();
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.hairline,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Cấu hình Wi-Fi cho loa', style: AppType.heading),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 16,
+                  color: AppColors.semanticOk,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Đã kết nối ${widget.apSsid} (192.168.4.1)',
+                    style: AppType.smallStrong.copyWith(
+                      color: AppColors.semanticOk,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: controller.isScanningWifi || _submitting
+                      ? null
+                      : controller.scanNearbyWifis,
+                  icon: controller.isScanningWifi
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.radar_rounded, size: 16),
+                  label: const Text('Quét'),
+                ),
+              ],
+            ),
+            if (controller.scannedWifis.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final ap in controller.scannedWifis.take(8))
+                    ActionChip(
+                      avatar: Icon(
+                        ap.isOpen
+                            ? Icons.wifi_rounded
+                            : Icons.wifi_lock_rounded,
+                        size: 15,
+                      ),
+                      label: Text(ap.ssid, style: AppType.smallStrong),
+                      onPressed: _submitting
+                          ? null
+                          : () {
+                              _ssidCtrl.text = ap.ssid;
+                              if (ap.isOpen) _passCtrl.clear();
+                              setState(() => _error = null);
+                            },
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              controller: _ssidCtrl,
+              enabled: !_submitting,
+              style: AppType.body,
+              decoration: const InputDecoration(
+                labelText: 'Tên Wi-Fi (SSID)',
+                prefixIcon: Icon(Icons.wifi_rounded),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _passCtrl,
+              enabled: !_submitting,
+              obscureText: _obscure,
+              style: AppType.body,
+              decoration: InputDecoration(
+                labelText: 'Mật khẩu Wi-Fi',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                  ),
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: AppType.small.copyWith(color: AppColors.semanticDanger),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _submitting ? null : _submit,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: _submitting
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Đang gửi và lấy IP mới...'),
+                        ],
+                      )
+                    : const Text('Gửi cho loa kết nối'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

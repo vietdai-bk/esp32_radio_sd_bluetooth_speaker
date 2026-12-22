@@ -1,11 +1,19 @@
 package com.example.esp32_audio_app
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -19,8 +27,13 @@ import java.io.ByteArrayInputStream
 class MainActivity : AudioServiceActivity() {
     private val logTag = "HydrosEJS"
     private val channelName = "esp32_audio_app/js_engine"
+    private val wifiChannelName = "esp32_audio_app/wifi"
+    private val volumeChannelName = "esp32_audio_app/volume_keys"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bridgeChunkChars = 131072
+    private var boundWifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var volumeChannel: MethodChannel? = null
+    private var interceptVolumeKeys: Boolean = false
 
     private var webView: WebView? = null
     private var poTokenWebView: WebView? = null
@@ -270,6 +283,39 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        volumeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, volumeChannelName).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setIntercept" -> {
+                        interceptVolumeKeys = call.argument<Boolean>("enabled") ?: false
+                        result.success(true)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, wifiChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "connectToAp" -> {
+                        val ssid = call.argument<String>("ssid")?.trim().orEmpty()
+                        val password = call.argument<String>("password").orEmpty()
+                        if (ssid.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        connectToSpeakerAp(ssid, password, result)
+                    }
+
+                    "disconnectFromAp" -> {
+                        disconnectFromSpeakerAp()
+                        result.success(true)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -501,7 +547,130 @@ class MainActivity : AudioServiceActivity() {
         wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
     }
 
+    private fun disconnectFromSpeakerAp() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        try {
+            cm.bindProcessToNetwork(null)
+        } catch (_: Exception) {
+        }
+        val cb = boundWifiCallback
+        boundWifiCallback = null
+        if (cb != null) {
+            try {
+                cm.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun connectToSpeakerAp(
+        ssid: String,
+        password: String,
+        result: MethodChannel.Result,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.success(false)
+            return
+        }
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm == null) {
+            result.success(false)
+            return
+        }
+        disconnectFromSpeakerAp()
+        val specBuilder = WifiNetworkSpecifier.Builder().setSsid(ssid)
+        if (password.isNotEmpty()) {
+            specBuilder.setWpa2Passphrase(password)
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(specBuilder.build())
+            .build()
+
+        var done = false
+        val timeoutRunnable = Runnable {
+            if (!done) {
+                done = true
+                disconnectFromSpeakerAp()
+                result.success(false)
+            }
+        }
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                mainHandler.post {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    try {
+                        cm.bindProcessToNetwork(network)
+                    } catch (_: Exception) {
+                    }
+                    if (!done) {
+                        done = true
+                        result.success(true)
+                    }
+                }
+            }
+
+            override fun onUnavailable() {
+                mainHandler.post {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    disconnectFromSpeakerAp()
+                    if (!done) {
+                        done = true
+                        result.success(false)
+                    }
+                }
+            }
+
+            override fun onLost(network: Network) {
+                mainHandler.post {
+                    try {
+                        cm.bindProcessToNetwork(null)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        boundWifiCallback = callback
+        try {
+            cm.requestNetwork(request, callback)
+            mainHandler.postDelayed(timeoutRunnable, 30000)
+        } catch (e: Exception) {
+            Log.w(logTag, "connectToSpeakerAp failed: ${e.message}")
+            mainHandler.removeCallbacks(timeoutRunnable)
+            disconnectFromSpeakerAp()
+            if (!done) {
+                done = true
+                result.success(false)
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (interceptVolumeKeys) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        volumeChannel?.invokeMethod("volumeKey", 5)
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        volumeChannel?.invokeMethod("volumeKey", -5)
+                    }
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onDestroy() {
+        disconnectFromSpeakerAp()
         stopPreviewPlayer()
         pendingResult = null
         poTokenWebView?.destroy()
