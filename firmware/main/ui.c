@@ -505,10 +505,10 @@ void ui_render(const app_status_t *a, const net_status_t *n, unsigned tick)
             bool text_changed = reset || valid != was_valid || strcmp(prev_items[i], lbl) != 0;
             bool sel_changed = sel != was_sel;
             if (!text_changed && !sel_changed) continue;
-            // Vẽ thanh nhấn 4px bên trái + chữ (không tô lại cả khối 224x27 → mượt, hết lag)
+            // Khi chỉ đổi dòng sáng trong cùng khung 5 bài: chỉ di chuyển thanh nhấn 4px (176px ~ 2ms, siêu mượt)
             fill(8, y + 2, 4, 22, sel ? acc : BG);
-            if (text_changed || sel_changed) {
-                if (valid) text(18, y + 5, 214, &font_small, lbl, sel ? acc : FG, BG, 0);
+            if (text_changed) {
+                if (valid) text(18, y + 5, 214, &font_small, lbl, FG, BG, 0);
                 else fill(18, y, 214, 26, BG);
             }
             strlcpy(prev_items[i], lbl, sizeof prev_items[i]);
@@ -620,12 +620,12 @@ static void task(void *arg)
         net_status(&n);
         ui_render(&a, &n, i / 5);
         s_ui_ota_drawn = a.ota_pct;
-        if (i % 15 == 14 && a.ota_pct < 0) sd_poll();   // gắn thẻ có thể mất cả giây nên làm ở task ưu tiên thấp này
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(a.ota_pct >= 0 ? 30 : 200));
+        if (i % 12 == 11 && a.ota_pct < 0) sd_poll();   // gắn thẻ có thể mất cả giây nên làm ở task ưu tiên thấp này
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(a.ota_pct >= 0 ? 30 : 333));
     }
 }
 
-void ui_start(void) { xTaskCreate(task, "ui", 6144, NULL, 3, NULL); }
+void ui_start(void) { xTaskCreate(task, "ui", 6144, NULL, 2, NULL); }
 #else
 void ui_wake(void) {}
 void ui_sync_ota(int target_pct, int timeout_ms) { (void)target_pct; (void)timeout_ms; }

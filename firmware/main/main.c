@@ -713,7 +713,7 @@ static void scan_inputs(void)
     }
 skip_btn:
     if (!(stable & PCF_NEXT) && !s_ota_locked && s.ota_confirm != OTA_CFM_WAITING && s.mode == MODE_SD && !s.charge_mode) {
-        if (!next_long_fired && ++next_hold >= 100) {
+        if (!next_long_fired && ++next_hold >= 75) {
             next_long_fired = true;
             ev_t e = {.type = EV_TRACK_MENU};
             handle(&e);
@@ -821,6 +821,10 @@ static void app_task(void *arg)
         if (xQueueReceive(s_q, &e, pdMS_TO_TICKS(10))) {
             handle(&e);
             free(e.str);
+            while (xQueueReceive(s_q, &e, 0)) {
+                handle(&e);
+                free(e.str);
+            }
         }
         int64_t t = now_ms();
 #if CONFIG_LOA_SD_TEST
@@ -842,7 +846,7 @@ static void app_task(void *arg)
         }
 #if !CONFIG_LOA_PCB_TEST
         if (t >= next_bat) {
-            next_bat = t + 2000;
+            next_bat = t + 4000;
             check_battery();
         }
 #endif

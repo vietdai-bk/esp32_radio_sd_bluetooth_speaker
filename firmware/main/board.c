@@ -100,8 +100,8 @@ static void adc_init(void)
 
 int board_battery_mv(void)
 {
-    int s[64], n = 0, raw, mv;
-    for (int i = 0; i < 64; i++) {
+    int s[24], n = 0, raw, mv;
+    for (int i = 0; i < 24; i++) {
         if (adc_oneshot_read(s_adc, ADC_CHANNEL_3, &raw) != ESP_OK) continue;
         int j = n++;
         while (j > 0 && s[j - 1] > raw) { s[j] = s[j - 1]; j--; }

@@ -54,9 +54,11 @@ void lcd_window(int x, int y, int w, int h)
 
 void IRAM_ATTR lcd_pixels(const uint16_t *px, size_t n)
 {
+    size_t sent = 0;
     while (n--) {
         send_byte(*px >> 8);
         send_byte(*px++ & 0xFF);
+        if ((++sent & 0xFF) == 0) taskYIELD();
     }
 }
 
