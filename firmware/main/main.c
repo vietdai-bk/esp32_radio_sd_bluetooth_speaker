@@ -42,7 +42,8 @@ static bool s_ota_locked;           // đang nạp OTA: tạm dừng phát nhạ
 static int64_t s_ota_notice_until;  // hết hạn hiện thông báo OTA sau khi khởi động lại
 #define OTA_CONFIRM_MS (30 * 1000)
 #define OTA_APPROVE_MS (15 * 1000)
-static int64_t s_ota_confirm_until, s_ota_approve_until;
+#define OTA_ARM_DELAY_MS 500
+static int64_t s_ota_confirm_until, s_ota_approve_until, s_ota_confirm_armed_at;
 
 #if !CONFIG_LOA_SD_TEST
 #define WIFI_SETUP_MS (120 * 1000)
@@ -157,7 +158,9 @@ bool app_ota_request(void)
     }
     s.ota_confirm = OTA_CFM_WAITING;
     s.ota_confirm_s = 30;
-    s_ota_confirm_until = now_ms() + OTA_CONFIRM_MS;
+    int64_t now = now_ms();
+    s_ota_confirm_until = now + OTA_CONFIRM_MS;
+    s_ota_confirm_armed_at = now + OTA_ARM_DELAY_MS;   // chờ màn hình kịp vẽ "Confirm OTA?" & tránh nhiễu nút lúc vừa bấm
     s_ota_approve_until = 0;
     UNLOCK();
     ui_wake();
@@ -685,15 +688,18 @@ static void scan_inputs(void)
             LOCK();
             if (s.ota_confirm == OTA_CFM_WAITING) {
                 consumed = true;
-                if (down & PCF_NEXT) {
-                    s.ota_confirm = OTA_CFM_APPROVED;
-                    s.ota_confirm_s = 0;
-                    s_ota_confirm_until = 0;
-                    s_ota_approve_until = now_ms() + OTA_APPROVE_MS;
-                } else if (down & PCF_PREV) {
-                    s.ota_confirm = OTA_CFM_CANCELLED;
-                    s.ota_confirm_s = 0;
-                    s_ota_confirm_until = 0;
+                int64_t now = now_ms();
+                if (now >= s_ota_confirm_armed_at) {
+                    if (down & PCF_NEXT) {
+                        s.ota_confirm = OTA_CFM_APPROVED;
+                        s.ota_confirm_s = 0;
+                        s_ota_confirm_until = 0;
+                        s_ota_approve_until = now + OTA_APPROVE_MS;
+                    } else if (down & PCF_PREV) {
+                        s.ota_confirm = OTA_CFM_CANCELLED;
+                        s.ota_confirm_s = 0;
+                        s_ota_confirm_until = 0;
+                    }
                 }
                 st_now = s.ota_confirm;
             }

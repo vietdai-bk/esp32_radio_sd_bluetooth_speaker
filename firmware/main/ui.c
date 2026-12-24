@@ -625,7 +625,7 @@ static void task(void *arg)
     }
 }
 
-void ui_start(void) { xTaskCreate(task, "ui", 6144, NULL, 2, NULL); }
+void ui_start(void) { xTaskCreate(task, "ui", 6144, NULL, 4, NULL); }
 #else
 void ui_wake(void) {}
 void ui_sync_ota(int target_pct, int timeout_ms) { (void)target_pct; (void)timeout_ms; }

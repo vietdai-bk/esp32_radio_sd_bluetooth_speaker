@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "logic.h"
 #include "sdkconfig.h"
 
@@ -49,6 +50,17 @@ static ota_info_t s_info;
 static int64_t s_verify_at;
 static esp_timer_handle_t s_reboot_tmr;
 static bool s_sd_backed_up;
+static bool s_sd_backup_running;
+
+static void sd_backup_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(1500));   // nhường CPU cho LCD, Wi-Fi và audio hoàn tất khởi động trước khi sao lưu
+    ota_backup_to_sd();
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    s_sd_backup_running = false;
+    xSemaphoreGive(s_mtx);
+    vTaskDelete(NULL);
+}
 
 static void reboot_cb(void *arg) { esp_restart(); }
 
@@ -137,12 +149,20 @@ void ota_poll(int64_t now_ms)
 {
     xSemaphoreTake(s_mtx, portMAX_DELAY);
     bool due = s_info.pending_verify && s_verify_at && now_ms >= s_verify_at;
-    bool need_sd_backup = !s_sd_backed_up && s_info.supported && !s_info.pending_verify;
+    bool need_sd_backup = !s_sd_backed_up && !s_sd_backup_running && s_info.supported && !s_info.pending_verify;
     xSemaphoreGive(s_mtx);
     if (due && esp_get_free_heap_size() >= 16384) ota_confirm();
-    if (need_sd_backup && sd_ready() && esp_get_free_heap_size() >= 16384) {
+    if (need_sd_backup && sd_ready() && esp_get_free_heap_size() >= 24576) {
+        xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_sd_backed_up = true;
-        ota_backup_to_sd();
+        s_sd_backup_running = true;
+        xSemaphoreGive(s_mtx);
+        if (xTaskCreate(sd_backup_task, "ota_bak", 4096, NULL, 1, NULL) != pdPASS) {
+            xSemaphoreTake(s_mtx, portMAX_DELAY);
+            s_sd_backed_up = false;
+            s_sd_backup_running = false;
+            xSemaphoreGive(s_mtx);
+        }
     }
 }
 
@@ -325,12 +345,14 @@ static void backup_part_to_sd(const esp_partition_t *part, const char *ver)
 
     bool ok = true;
     size_t off = 0;
+    unsigned chunks = 0;
     while (off < meta.image_len) {
         size_t chunk = meta.image_len - off;
         if (chunk > 4096) chunk = 4096;
         if (esp_partition_read(part, off, buf, chunk) != ESP_OK) { ok = false; break; }
         if (write(fd, buf, chunk) != (ssize_t)chunk) { ok = false; break; }
         off += chunk;
+        if ((++chunks & 3) == 0) vTaskDelay(pdMS_TO_TICKS(5));   // nhường CPU định kỳ tránh lag UI/nút bấm/audio
     }
     close(fd);
     free(buf);
